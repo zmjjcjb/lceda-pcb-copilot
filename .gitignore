@@ -1,0 +1,15 @@
+# Machine-local generated MCP config
+mcp_config.json
+mcp_config.json.bak
+
+# Secrets & caches
+*.token
+.env
+.env.*
+micu-cache/
+*.tmp
+
+# Dependencies & OS files
+node_modules/
+.DS_Store
+Thumbs.db

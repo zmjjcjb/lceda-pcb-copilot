@@ -1,0 +1,21 @@
+{
+  "name": "lceda-pcb-copilot",
+  "displayName": "JLCEDA Pro PCB Copilot",
+  "description": "Six-stage interactive JLCEDA Pro PCB design suite: requirements clarification, quota-smart micu-knowledge LCSC BOM & datasheet verification, modular schematic capture, 3-tier SPICE verification (ngspice + LTspice MCP + NI Multisim), ordered PCB layout/routing/silkscreen/DRC via easyeda-agent, and lceda-pro manufacturing export.",
+  "version": "1.2.1",
+  "author": {
+    "name": "zmjjcjb",
+    "url": "https://github.com/zmjjcjb"
+  },
+  "homepage": "https://github.com/zmjjcjb/lceda-pcb-copilot",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zmjjcjb/lceda-pcb-copilot"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "从零设计一块嵌入式开发板：先澄清需求并输出带立创 C 号/手册依据的选型方案等我确认，再完成原理图、SPICE 仿真验证、4 层 PCB 布局布线、DRC 清零与交付导出",
+    "用 LTspice 对这个开关电源/高阶有源滤波/音频功放子电路做环路波特图、相位裕度和 THD 仿真闭环调参，再把定型参数同步回嘉立创EDA原理图",
+    "导入我画到一半的 JLCEDA Pro 工程，先读懂原图并列出修改清单等我确认，再完成 PCB 布局优化、有序布线、地孔/丝印整理、DRC 0 与生产文件导出"
+  ]
+}

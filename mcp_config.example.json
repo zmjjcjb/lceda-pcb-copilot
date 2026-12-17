@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "micu-knowledge": {
+      "command": "{{NODE_BIN}}",
+      "args": [
+        "{{PLUGIN_DIR}}\\scripts\\micu-knowledge-mcp-bridge.mjs"
+      ],
+      "env": {
+        "MICU_KNOWLEDGE_URL": "https://agent.micuapi.ai/_micu/knowledge/mcp"
+      }
+    },
+    "lceda-pro": {
+      "command": "{{NODE_BIN}}",
+      "args": [
+        "{{PLUGIN_DIR}}\\scripts\\lceda-pro-mcp-bridge.mjs"
+      ],
+      "env": {
+        "LCEDA_PRO_BIN": "{{LCEDA_PRO_BIN}}"
+      }
+    },
+    "ltspice": {
+      "command": "{{LTSPICE_BRIDGE_BIN}}",
+      "args": []
+    }
+  }
+}
