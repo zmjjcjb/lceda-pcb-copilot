@@ -47,7 +47,7 @@ When the user brings an existing half-finished `.eprj3` or `.epro2` board:
    A PCB task is complete ONLY when all of the following are verified after the final edit:
    - `saved: true` confirmed;
    - Stage 4 SPICE checks pass with explicit assumptions documented and logs saved under `<project>/sim/`;
-   - Schematic DRC / `sch check` clean (every pin intentionally wired or NC-flagged);
+   - Schematic DRC / `sch check` clean (every pin intentionally wired or NC-flagged) AND exported schematic PNG passes `schematic-style-guide.md` (populated A4 frame, title-block keep-out, slate-blue dashed zone boxes with 3-tier annotations, PWR-up/GND-down with zero crossings, real symbols, external non-overlapping text, NC `X` markers);
    - PCB `layout-lint` + `pcb drc` report `passed: true` / 0 errors / 0 unconnected nets (after `doc reload` -> `pour-rebuild`);
    - Every BOM line has a valid LCSC C-number and verified stock in `BOM_SPEC.md`;
    - Independent read-only `pcb-auditor` run against saved `<project>/review/` evidence with no unresolved Blockers;

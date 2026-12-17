@@ -6,7 +6,7 @@
 
 **面向嘉立创 EDA 专业版（JLCEDA Pro V4）的六阶段交互式 AI PCB 设计插件（Antigravity / Claude Code / Codex）**
 
-[![Version](https://img.shields.io/badge/version-1.2.1-0ea5e9.svg)](plugin.json)
+[![Version](https://img.shields.io/badge/version-1.3.0-0ea5e9.svg)](plugin.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10b981.svg)](LICENSE)
 [![MCP Tools](https://img.shields.io/badge/MCP-3_servers_%7C_29_tools-6366f1.svg)](#mcp-兼容性说明为什么需要短键名与桥接)
 
@@ -195,6 +195,7 @@ lceda-pcb-copilot/
 └── skills/pcb-design-workflow/
     ├── SKILL.md                       # 六阶段主工作流
     └── references/
+        ├── schematic-style-guide.md   # 原理图蓝灰虚线分区、三层标注与视觉验收门禁
         ├── spice-verification.md      # 三层 SPICE 仿真指南
         └── three-layer-playbook.md    # 工具职责矩阵与避坑清单
 ```

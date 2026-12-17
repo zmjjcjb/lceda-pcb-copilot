@@ -51,7 +51,7 @@ $claudeAuditorPath = Join-Path $claudeAgentsDir 'pcb-auditor.md'
 Write-Host "Synced auditor -> $claudeAuditorPath"
 
 Write-Host "`nSHA-256 verification (pcb-design-workflow):"
-$relFiles = @('SKILL.md', 'references\spice-verification.md', 'references\three-layer-playbook.md')
+$relFiles = @('SKILL.md', 'references\schematic-style-guide.md', 'references\spice-verification.md', 'references\three-layer-playbook.md')
 foreach ($rel in $relFiles) {
   $srcHash = (Get-FileHash (Join-Path $srcSkill $rel) -Algorithm SHA256).Hash
   foreach ($dest in $targets) {

@@ -14,7 +14,7 @@ description: >-
 
 Design manufacturable, simulation-verified, DRC-clean PCBs in JLCEDA Pro through a transparent 6-stage workflow with explicit user checkpoints, visual previews, and zero guesswork.
 
-Read [Three-Layer Playbook](./references/three-layer-playbook.md) for the full tool matrix and [SPICE Verification Guide](./references/spice-verification.md) before Stage 4. When `easyeda health` reports `connector` OK, also follow the active `easyeda-agent` stage guides (`easyeda skill read --stage <stage>`).
+Read [Three-Layer Playbook](./references/three-layer-playbook.md) for the full tool matrix, [Schematic Style Guide](./references/schematic-style-guide.md) before Stage 3, and [SPICE Verification Guide](./references/spice-verification.md) before Stage 4. When `easyeda health` reports `connector` OK, also follow the active `easyeda-agent` stage guides (`easyeda skill read --stage <stage>`).
 
 > **MCP Server Naming**: In Antigravity, call `lceda-pcb-copilot_micu-knowledge`, `lceda-pcb-copilot_lceda-pro` (tools: `lceda_pro_help`, `lceda_pro_discover`, `lceda_pro_call`), and `lceda-pcb-copilot_ltspice`. In Claude Code and Codex, the server names are `micu-knowledge`, `lceda-pro`, and `ltspice`.
 
@@ -57,10 +57,13 @@ Read [Three-Layer Playbook](./references/three-layer-playbook.md) for the full t
 ---
 
 ## Stage 3: Modular Schematic Capture & Visual Review
-1. Report progress per functional module as you build (Power -> MCU/Clock/Boot -> Peripherals -> Connectors).
-2. Place verified LCSC parts, organize into clear functional zones with non-zero orthogonal wires matching `SCH_SourcePin.getGeometry()`, explicit net labels, decoupling caps per VDD pin, and explicit `NC` markers on unused pins.
-3. Run `easyeda sch check` / `bridge-check` and `sch zone-arrange` (review plan before `--apply`), then `easyeda sch save` -> `easyeda doc reload` (note: `doc reload` saves, closes, and reopens) -> fresh readback.
-4. Export high-resolution schematic PNG(s), **visually inspect them** (`read_file`), and present the schematic overview + any detected warnings/issues to the user (offering direct one-click fixes if any tweaks are desired).
+Follow [Schematic Style Guide](./references/schematic-style-guide.md) strictly on every sheet:
+1. Report progress per functional module as you build (Power -> MCU/Clock/Boot -> Peripherals -> Connectors -> Mechanical).
+2. Place verified LCSC parts inside a **populated A4 (or larger) drawing frame**, leaving **≥ 25 raw units** clear around the bottom-right title block (`easyeda sch sheet-geometry --json`). Use real standard symbols (never bare placeholder rectangles for passives, RF pads, coax launches, or mounting holes).
+3. Enclose every module in an aligned **slate-blue/gray dashed functional-zone box** (`#5C768D`/`#64748B`, overriding `easyeda-agent`'s default pink unless requested) with three-tier annotations: bold main title + muted gray 1-line design-intent subtitle + bottom-left near-black PCB/assembly note.
+4. Wire tightly-coupled peripherals directly with non-zero 90° orthogonal wires matching pin geometry (plus explicit T-junction dots); use clean horizontal stubs with labels above wires for inter-zone nets. Keep all `PWR` flags pointing **UP** and `GND` flags pointing **DOWN** in open lanes (merge adjacent GND pins onto a shared vertical bus; never cross/drop onto adjacent wires). Place `Designator`/`Value` **outside** component bodies with zero overlap, and put explicit green `X` (`NC`) markers on **every** unused pin.
+5. Run `easyeda sch check` / `bridge-check` and `sch zone-arrange` (review plan before `--apply`), then `easyeda sch save` -> `easyeda doc reload` (note: `doc reload` saves, closes, and reopens) -> fresh readback.
+6. Export high-resolution schematic PNG(s), **visually inspect them** (`read_file`) against the Stage 3 Visual Acceptance Gate in `schematic-style-guide.md` (fix and re-export if any box, title block, wire, power flag, or label fails), then present the schematic overview + any warnings to the user.
 
 ---
 
