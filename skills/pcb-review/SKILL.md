@@ -1,0 +1,44 @@
+---
+name: pcb-review
+description: >-
+  Read-only JLCEDA Pro (.eprj3 / .epro2) design review: runs the deterministic
+  eprj3-audit static checker, stages evidence (DRC, netlist, SPICE logs, PNGs),
+  checks JLCPCB DFM and EMC pre-compliance rules, and delegates final judgment
+  to the strictly read-only pcb-auditor subagent. Use when auditing or reviewing
+  an existing schematic/PCB without editing it.
+---
+
+# Read-Only PCB & Schematic Review
+
+Perform a skeptical, evidence-backed design review **without mutating** the user's project.
+
+## Steps
+
+1. **Prefer Read-Only Guardrail**: When launching a dedicated review session, recommend `LCEDA_PROFILE=readonly` on `lceda-pro-mcp-bridge.mjs` so accidental writes are blocked automatically. Never edit, save, or overwrite user design files during review.
+2. **Run Deterministic `.eprj3` Audit First** (add `--baseline`, `--frozen`, `--explanations` when reviewing edits against an existing board):
+   ```bash
+   node <PLUGIN_DIR>/scripts/eprj3-audit.mjs <projectDir> \
+     --bom <projectDir>/BOM_SPEC.md \
+     --gerber <projectDir>/gerber \
+     --json --out <projectDir>/review/eprj3-audit.json
+   ```
+   Also render an offline callout SVG (with draft watermark before signoff) for fast inspection without launching JLCEDA Pro:
+   ```bash
+   node <PLUGIN_DIR>/scripts/sch-render-svg.mjs render <sheet.esch2> \
+     --highlight-file <projectDir>/review/eprj3-audit.json \
+     --watermark "草稿 · 未通过审核门" \
+     --out <projectDir>/review/sheet-draft.svg
+   node <PLUGIN_DIR>/scripts/pcb-render-svg.mjs <projectDir> \
+     --ratsnest --highlight-file <projectDir>/review/eprj3-audit.json \
+     --watermark "草稿 · 未通过审核门" \
+     --out <projectDir>/review/pcb-draft.svg
+   ```
+   When reviewing edits to an imported project, run `node <PLUGIN_DIR>/scripts/design-ledger.mjs check-interpretation <projectDir> --notes <notes.md>` to verify every component was inspected, and pass `--baseline <oldDir> --frozen footprints,interfaces --explanations <reasons.json>` to `eprj3-audit.mjs` so findings are tagged `new` vs `preexisting` and every broken net or changed pin function is accounted for.
+3. **Verify Archive (If Reviewing `.epro2` / `.epro`)**:
+   ```bash
+   node <PLUGIN_DIR>/scripts/epro2-verify.mjs <file.epro2> --require-pcb
+   ```
+   Check whether the archive lives inside JLCEDA Pro's `APP_PROJECT_DIR` and whether `project2.json` `title` matches the filename stem.
+4. **Stage Native Evidence (Read-Only)**: Save fresh `sch check` / `sch connectivity`, `pcb layout-lint`, `pcb drc`, `<project>/sim/` SPICE logs, and exported schematic + PCB top/bottom PNGs into `<project>/review/`.
+5. **Apply DFM & EMC Checklist**: Review [dfm-emc-checklist.md](../pcb-design-workflow/references/dfm-emc-checklist.md) for JLCPCB Basic/Extended library fees, trace/via tier limits, via-in-pad, decoupling loops, buck hot-loops, crystal placement, ESD routing, and RF keepouts.
+6. **Invoke `pcb-auditor` & Report**: Pass the staged file paths to the strictly read-only `pcb-auditor` subagent. Inspect exported PNGs yourself via `read_file`. Present findings strictly grouped into **Blocker**, **Warning**, **Verified / Pass**, and **Unverified / Incomplete** (never fabricate unrun checks).

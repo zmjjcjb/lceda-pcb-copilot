@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "meta": {
+    "name": "nrf52840_daplink_carrier_v2",
+    "version": "V2.0",
+    "description": "Plan A passive carrier board for ProMicro nRF52840 wireless DAPLink with SWD/UART header, 0402 RF L-match, and M2.2 mounting holes.",
+    "ambientTempC": [0, 50],
+    "qualityTier": "balanced",
+    "drawMode": "manual",
+    "lifecycle": "revision",
+    "frozenConstraints": {
+      "footprints": true,
+      "interfaces": true,
+      "boardOutline": true
+    }
+  },
+  "requirements": {
+    "summary": "2-layer carrier board hosting ProMicro nRF52840 (2x12 LEFT_HS), 2x4 90-degree SWD/UART debug header, 2.4 GHz FPC coaxial launch with 0402 L-match, and four M2.2 NPTH mounting holes.",
+    "items": [
+      {
+        "id": "REQ-01",
+        "text": "Host ProMicro nRF52840 on 2x12 2.54mm socket using PIN_MODE=LEFT_HS with local 100nF 3V3 decoupling.",
+        "category": "MCU",
+        "provenance": "user",
+        "verification": "Schematic connectivity + PCB DRC"
+      },
+      {
+        "id": "REQ-02",
+        "text": "Expose 2x4 90-degree right-angle SWD/UART header (SWCLK, SWDIO, NRST, TX, RX, 3V3, 2x GND).",
+        "category": "Interface",
+        "provenance": "user",
+        "verification": "Pinout check + PCB silkscreen"
+      },
+      {
+        "id": "REQ-03",
+        "text": "Provide 2.4 GHz RF feed pad -> series L1 (0R default) -> 2-pin FPC coaxial launch with shunt C1 (DNP) inside dual-layer copper keepout corridor.",
+        "category": "RF",
+        "provenance": "user",
+        "verification": "eprj3-audit RF keepout + visual inspection"
+      },
+      {
+        "id": "REQ-04",
+        "text": "Preserve existing 0-DRC PCB geometry and Gerber files when redrawing the schematic.",
+        "category": "Mechanical",
+        "provenance": "user",
+        "verification": "PCB primitive count parity + Gerber SHA-256"
+      }
+    ]
+  },
+  "workflow": {
+    "stages": {
+      "requirements": { "status": "done", "note": "Confirmed" },
+      "architecture": { "status": "done", "note": "Passive carrier" },
+      "schematic": { "status": "done", "note": "Redrawn to A4 4-zone standard" },
+      "simulation": { "status": "done", "note": "Passive board; no active regulator stage" },
+      "pcb": { "status": "done", "note": "0 DRC violations preserved" },
+      "release": { "status": "draft", "note": "Awaiting final C-number assignment for PCBA" }
+    },
+    "hashes": {}
+  },
+  "modules": [
+    {
+      "id": "mcu",
+      "name": "ProMicro nRF52840 核心模块",
+      "kind": "boardIntegrated",
+      "critical": true,
+      "status": "confirmed",
+      "draftAuthorized": true,
+      "pageNumber": 2,
+      "refdesBase": 100,
+      "summary": "2x12 排针插座 + 100nF 本地去耦",
+      "ports": [
+        { "name": "3V3", "direction": "power_in", "voltageV": 3.3 },
+        { "name": "SWD", "direction": "bidi", "voltageV": 3.3 },
+        { "name": "UART", "direction": "bidi", "voltageV": 3.3 }
+      ],
+      "params": [
+        { "name": "逻辑电平", "value": "3.3 V", "provenance": "user" },
+        { "name": "去耦电容", "value": "100 nF 0603", "provenance": "derived" }
+      ]
+    },
+    {
+      "id": "debug",
+      "name": "SWD / UART 调试接口",
+      "kind": "boardIntegrated",
+      "critical": false,
+      "status": "confirmed",
+      "draftAuthorized": true,
+      "pageNumber": 2,
+      "refdesBase": 200,
+      "summary": "2x4 2.54mm 90° 弯针",
+      "ports": [
+        { "name": "3V3", "direction": "power_out", "voltageV": 3.3 },
+        { "name": "SWD", "direction": "bidi", "voltageV": 3.3 },
+        { "name": "UART", "direction": "bidi", "voltageV": 3.3 }
+      ],
+      "params": [
+        { "name": "针距", "value": "2.54 mm", "provenance": "user" }
+      ]
+    },
+    {
+      "id": "rf",
+      "name": "2.4 GHz 射频前端",
+      "kind": "boardIntegrated",
+      "critical": true,
+      "status": "confirmed",
+      "draftAuthorized": true,
+      "pageNumber": 2,
+      "refdesBase": 300,
+      "summary": "0402 L 型匹配 + FPC 同轴直焊",
+      "ports": [
+        { "name": "RF_IN", "direction": "in", "voltageV": 0 },
+        { "name": "ANT", "direction": "out", "voltageV": 0 }
+      ],
+      "params": [
+        { "name": "匹配拓扑", "value": "L-match (L1=0R, C1=DNP)", "provenance": "derived" }
+      ]
+    },
+    {
+      "id": "mech",
+      "name": "机械安装孔",
+      "kind": "boardIntegrated",
+      "critical": false,
+      "status": "confirmed",
+      "draftAuthorized": true,
+      "pageNumber": 2,
+      "refdesBase": 400,
+      "summary": "4x M2.2 NPTH 定位孔",
+      "ports": [],
+      "params": [
+        { "name": "孔径", "value": "2.2 mm NPTH", "provenance": "user" }
+      ]
+    },
+    {
+      "id": "fpc-antenna",
+      "name": "2.4 GHz FPC 贴片天线",
+      "kind": "offboard",
+      "summary": "32x10mm 焊接头 FPC，馈线 <= 3 cm",
+      "params": [
+        { "name": "馈线长度", "value": "<= 30 mm", "provenance": "user" }
+      ]
+    }
+  ],
+  "connections": [
+    { "from": "debug.3V3", "to": "mcu.3V3", "signal": "3V3", "voltageV": 3.3, "direction": "uni" },
+    { "from": "mcu.SWD", "to": "debug.SWD", "signal": "SWCLK / SWDIO / NRST", "voltageV": 3.3, "direction": "bidi" },
+    { "from": "mcu.UART", "to": "debug.UART", "signal": "TX / RX", "voltageV": 3.3, "direction": "bidi" },
+    { "from": "rf.ANT", "to": "fpc-antenna", "signal": "2.4 GHz RF", "voltageV": 0, "direction": "bidi" }
+  ],
+  "powerTree": {
+    "rails": [
+      {
+        "id": "VBUS",
+        "name": "USB 5V (ProMicro 输入)",
+        "voltageV": 5.0,
+        "converter": { "type": "usb", "iMaxA": 0.5 },
+        "loads": []
+      },
+      {
+        "id": "3V3",
+        "name": "3.3V 主电源轨",
+        "parentRailId": "VBUS",
+        "voltageV": 3.3,
+        "converter": { "type": "ldo", "iMaxA": 0.15, "iQuiescentMa": 0.05 },
+        "loads": [
+          { "name": "nRF52840 + 2.4GHz TX", "iTypMa": 15, "iMaxMa": 40, "provenance": "datasheet" }
+        ]
+      }
+    ]
+  },
+  "bom": [
+    { "refdes": "J1", "module": "mcu", "mpn": "ProMicro_nRF52840", "lcsc": "", "package": "HDR-2x12-2.54", "qty": 1, "unitPrice": 18.0, "stock": 10, "lcscTier": "none", "lifecycle": "active", "sources": ["external"], "alternates": ["nice!nano v2"], "canPaster": false, "addIntoBom": true },
+    { "refdes": "J2", "module": "debug", "mpn": "2x4_RA_LEFT_HS", "lcsc": "", "package": "HDR-2x4-2.54-RA", "qty": 1, "unitPrice": 0.25, "stock": 100, "lcscTier": "none", "lifecycle": "active", "sources": ["external"], "canPaster": false, "addIntoBom": true },
+    { "refdes": "C2", "module": "mcu", "mpn": "100nF_0603", "lcsc": "C14663", "package": "0603", "qty": 1, "unitPrice": 0.01, "stock": 500000, "lcscTier": "basic", "lifecycle": "active", "sources": ["LCSC"], "canPaster": true, "addIntoBom": true },
+    { "refdes": "L1", "module": "rf", "mpn": "0R_0402", "lcsc": "C17168", "package": "0402", "qty": 1, "unitPrice": 0.01, "stock": 500000, "lcscTier": "basic", "lifecycle": "active", "sources": ["LCSC"], "alternates": ["C106225"], "canPaster": true, "addIntoBom": true },
+    { "refdes": "C1", "module": "rf", "mpn": "DNP_0402", "lcsc": "", "package": "0402", "qty": 1, "addIntoBom": false },
+    { "refdes": "H1", "module": "mech", "mpn": "M2.2_NPTH", "lcsc": "", "package": "NPTH-2.2", "qty": 4, "addIntoBom": false }
+  ],
+  "pcb": {
+    "boardOutlineMm": { "width": 26.4, "height": 44.0, "cornerRadiusMm": 1.2 },
+    "stackup": { "layers": 4, "order": ["TOP", "Inner1(SIGNAL)", "Inner2(GND)", "BOTTOM"] },
+    "rules": { "minTraceMil": 5, "defTraceMil": 10, "clearanceMil": 6, "viaDrillMil": 11.81, "viaOdMil": 23.62, "copperToEdgeMil": 11.81, "powerTraceMil": 18 },
+    "lockedComponents": ["J1", "J2", "H1", "H2", "H3", "H4"],
+    "diffPairs": [],
+    "keepouts": [
+      { "name": "RF_KEEPOUT", "layers": [1, 2], "prohibit": ["COPPER", "VIA"], "rectMm": [0.4, 4.7, 4.0, 10.6] }
+    ],
+    "stitchingVias": { "net": "GND", "pitchMm": 3.0, "drillMil": 11.81, "odMil": 23.62, "marginMm": 1.5 },
+    "placementHints": [
+      { "ref": "J2", "edge": "bottom", "note": "Right-angle 2x4 SWD/UART header" },
+      { "ref": "C2", "near": "J1", "maxDistMm": 4.0, "note": "3V3 decoupling next to J1.16" },
+      { "ref": "ANT1", "edge": "left", "note": "2.4 GHz FPC coax launch with keepout" }
+    ]
+  },
+  "calculations": [
+    {
+      "id": "CALC-01",
+      "name": "3.3V LDO 满载热耗散",
+      "formula": "P_loss = (V_in - V_out) * I_max + V_in * I_q",
+      "inputs": [
+        { "name": "V_in", "value": "5.0", "unit": "V", "provenance": "user" },
+        { "name": "V_out", "value": "3.3", "unit": "V", "provenance": "datasheet" },
+        { "name": "I_max", "value": "0.04", "unit": "A", "provenance": "datasheet" }
+      ],
+      "result": "0.068 W",
+      "spec": "<= 0.25 W",
+      "pass": true
+    }
+  ],
+  "deferred": [
+    {
+      "id": "DEF-01",
+      "category": "PCBA 选型",
+      "summary": "若需嘉立创 SMT 贴片，需为 J1/J2 绑定具体立创 C 号或改为手焊插件",
+      "status": "open",
+      "blocksRelease": false,
+      "closeEvidence": ""
+    }
+  ]
+}

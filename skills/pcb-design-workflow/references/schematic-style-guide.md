@@ -72,9 +72,26 @@ Before leaving Stage 3, export a high-resolution PNG of each schematic sheet and
 
 - [ ] A4 (or appropriate) frame present; title block populated and **0 overlap** (≥ 25 raw margin).
 - [ ] Every component resides inside an aligned **dashed functional-zone box** with a crisp main title + 1-line subtitle (and bottom PCB note where applicable).
+- [ ] **0 wires crossing component bodies** (`sch.wire.crosses-body` = 0) and **0 labels overlapping wires/bodies** (`sch.text.overlaps-wire` / `overlaps-body` = 0).
 - [ ] **0 text collisions** (designators/values outside bodies, no overlapping `H1–H4`/pin labels, no label crossing a wire or dashed border).
 - [ ] **0 power/GND collisions** (all `PWR` point UP, all `GND` point DOWN, none touching/crossing adjacent signal wires).
 - [ ] Closely-coupled passives (decoupling, RC reset, TVS, RF match) are **directly wired** with 90° orthogonal segments and explicit T-junction dots.
 - [ ] **0 bare placeholder rectangles** used for standard passives/RF/mounting holes.
 - [ ] **Every unused pin** has an explicit green `X` (`NC`) marker.
 - [ ] `easyeda sch check` / `bridge-check` (or native ERC/format validation) reports no unresolved electrical errors.
+
+---
+
+## 7. Multi-Page Hierarchy, Page-1 System Diagram & Draft Watermark
+
+When a design cannot fit cleanly on a single A4/A3 sheet with proper whitespace and `≥ 25` raw title-block clearance (typically `≥ 3` substantial subsystems), split into **one cohesive module per sheet**:
+
+1. **Page 1 = Dedicated `系统框图` (System Block Diagram)**:
+   - Place a real A4/A3 frame on Page 1 listing every board-integrated module box (title, short summary, target sheet cross-reference `详图 P2 · mcu`, key ports with voltage domain) and off-board modules (dashed gray boxes, placed clear of the title block).
+   - Route orthogonal arrows between modules labeled with signal/bus name and voltage domain (e.g., `I2C1 · 3.3V`, `VM · 7.4V`).
+   - Generate directly from `design-ir.json` via `node scripts/sch-render-svg.mjs system-diagram design-ir.json --out page1.svg --emit-invoke page1.js`.
+2. **Hundred-Series Refdes Numbering (Recommended on Multi-Page Boards)**:
+   - Group reference designators by module/sheet (`1xx` on Page 2, `2xx` on Page 3, `3xx` on Page 4, e.g., `U101/R101/C101`, `U201/R201/C201`) so a reviewer or technician immediately knows which sheet a part belongs to.
+3. **Draft Watermark & Two-Tier Preview**:
+   - Any preview SVG/PDF exported **before** passing the deterministic + `pcb-auditor` release gate must carry a visible diagonal watermark (`草稿 · 未通过审核门`) via `sch-render-svg.mjs render ... --watermark "草稿 · 未通过审核门"` and stay under `release/draft/` rather than `release/verified/`.
+

@@ -6,9 +6,10 @@
 
 **面向嘉立创 EDA 专业版（JLCEDA Pro V4）的六阶段交互式 AI PCB 设计插件（Antigravity / Claude Code / Codex）**
 
-[![Version](https://img.shields.io/badge/version-1.3.0-0ea5e9.svg)](plugin.json)
+[![Version](https://img.shields.io/badge/version-1.6.0-0ea5e9.svg)](plugin.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10b981.svg)](LICENSE)
 [![MCP Tools](https://img.shields.io/badge/MCP-3_servers_%7C_29_tools-6366f1.svg)](#mcp-兼容性说明为什么需要短键名与桥接)
+[![Skills](https://img.shields.io/badge/skills-7_modular-8b5cf6.svg)](#模块化-skill-一览)
 
 </div>
 
@@ -28,7 +29,56 @@
    - **Tier 2（重模拟 / 开关电源环路）**：**LTspice 26.2+**（官方 `ltspice-mcp-bridge.exe` MCP，支持 `.fra` 环路补偿、高阶有源滤波、运放稳定性、音频 THD/FFT 与 ADI/LTC 宏模型）。
    - **Tier 3（可选交互虚拟仪器）**：**NI Multisim**（Windows 下自动探测 `14.3`–`14.0` 与注册表路径，`ngspice` 预检通过后打开 `.cir`）。
 5. **Stage 5 — PCB 布局、有序布线、铺铜与 DRC 0**：差分对声明 → fanout → 电源干线 + GND 铺铜/缝合孔 → 差分对 → 普通信号；强调改规则/新建 PCB 后**先 `doc reload` 再 `pcb pour-rebuild`**；默认禁用官方自动布线，除非用户明确要求。
-6. **Stage 6 — 独立只读审计与交付导出**：先将 `BOM_SPEC.md`、网表、SPICE 日志、`layout-lint`/`drc` JSON 与 PNG 落盘，再交由严格只读子代理 `pcb-auditor` 审查；导出 `.epro2`/`.eprj3`（单个 `.esch2`/`.epcb2`/`.epan2` 源码可用 `lceda-pro format validate --file` 校验）、Gerber、BOM、PnP、PDF 与 STEP。
+6. **Stage 6 — 确定性检查、独立只读审计与交付导出**：先运行 `scripts/eprj3-audit.mjs`（原理图几何/NC/T 节点/BOM/SCH↔PCB/DFM/EMC）并落盘 `BOM_SPEC.md`、网表、SPICE 日志、`layout-lint`/`drc` JSON 与 PNG，再交由严格只读子代理 `pcb-auditor` 审查；导出 `.epro2`/`.eprj3`、Gerber、BOM、PnP、PDF 与 STEP，并用 `scripts/epro2-verify.mjs` 验证归档完整性及重导入回读。
+
+### 模块化 Skill 一览
+
+除全流程总编排外，单环节任务可直接按需加载独立小 Skill（节省上下文，均由 `sync-multi-agent.ps1` 自动同步到 Claude Code 与 Codex）：
+
+| Skill | 适用场景 |
+|---|---|
+| `pcb-design-workflow` | 端到端六阶段主流程编排 |
+| `pcb-layout` | Stage 5 PCB 布局、有序布线、`ELLIPSE` 焊盘绕过、试布台账/回滚与离线 SVG 预览 |
+| `pcb-review` | 只读设计审查（`eprj3-audit.mjs` + DFM/EMC + `pcb-auditor`） |
+| `sch-beautify` | 现有/AI 原理图美化重组（快照 + `sch-beautify.mjs` + 8 项 PNG 门禁） |
+| `spice-sim` | 三层 SPICE 仿真与闭环调参（`ngspice` / LTspice MCP / Multisim） |
+| `datasheet-to-lib` | 从 PDF 手册/尺寸图取证建库（Symbol/Footprint/Device/3D）与 CBB 复用 |
+| `fab-release` | 嘉立创打板前发布门禁（快照、严格审计、导出与 `.epro2` 回读验证） |
+
+### 核心工程架构（`design-ir.json` 驱动）
+
+```text
+design-ir.json（单一真源：需求/状态机/模块/供电树/BOM/延后项/参数溯源）
+   ├── design-ledger.mjs     → 脏状态失效、供电树自底向上折算、供应链 KPI、旧图解读取证
+   ├── sch-render-svg.mjs    → 第 1 页「系统框图」编译 + 离线 .esch2→SVG 渲染（草稿水印 & 高亮）
+   ├── sch-beautify.mjs      → 蓝灰虚线分区 + decouplingBanks/arrays 批量排版 + T 节点自动拆线
+   ├── pcb-plan.mjs          → PCB 叠层/规则/差分对/禁布区/地孔声明式校验与命令编译
+   ├── pcb-route.mjs         → ELLIPSE 焊盘保守规范化 + 离线多层 A* 寻路 + DSN/SES 桥接
+   ├── pcb-trials.mjs        → 对标 MICU「本轮记录」的暂存试布、指标对比、采用与撤销本轮
+   ├── pcb-render-svg.mjs    → 离线 2D PCB→SVG 渲染（分层/飞线/方案叠加/网络高亮/审计标注）
+   ├── eprj3-audit.mjs       → 确定性静态审查（原理图 + 深度 PCB 连通/DFM/EMC）+ --baseline Diff
+   ├── generate-reports.mjs  → 四份交付文档（引擎填数字，AI 仅写 AI_NARRATIVE 文字槽）
+   └── release-gate.mjs      → draft/ 与 verified/ 双层发布门禁 + SHA-256 清单 + 可选 Webhook
+```
+
+### 内置工程工具脚本（零外部 npm 依赖，Node.js 20+）
+
+| 脚本 | 用途 | 示例 |
+|---|---|---|
+| `scripts/design-ledger.mjs` | `design-ir.json` 状态机与脏失效、供电树折算、供应链 KPI、延后项账本、旧图解读反查漏提器件 | `node scripts/design-ledger.mjs power-tree design-ir.json` |
+| `scripts/sch-render-svg.mjs` | 离线 `.esch2`→SVG 渲染（含 `草稿 · 未通过审核门` 水印与审计高亮）及第 1 页 `系统框图` 编译 | `node scripts/sch-render-svg.mjs system-diagram design-ir.json --out page1.svg --emit-invoke page1.js` |
+| `scripts/generate-reports.mjs` | 生成 4 份确定性报告（选型依据 / 计算过程 / 可靠性与风险 / 设计报告），重跑保留 `AI_NARRATIVE` 文字槽 | `node scripts/generate-reports.mjs design-ir.json --audit audit.json --sim-dir sim --out-dir docs` |
+| `scripts/release-gate.mjs` | `draft/` vs `verified/` 双层发布门禁（存在 Blocker / 过流 / 阻断延后项时拒绝晋级 `verified/`），支持可选飞书 Webhook | `node scripts/release-gate.mjs --tier verified --out release --ir design-ir.json --audit audit.json --artifacts ...` |
+| `scripts/checkpoint.mjs` | 完整源码快照与回滚（存于 `.eprj3` 同级 `.lceda-checkpoints/`，恢复前自动留 `pre-restore`） | `node scripts/checkpoint.mjs save <proj> --label pre-stage3` |
+| `scripts/epro2-verify.mjs` | `.epro2`/`.epro` ZIP CRC-32、图纸/PCB 计数、`title` 偏差与 `APP_PROJECT_DIR` 检查；可生成回读导入 JS | `node scripts/epro2-verify.mjs board.epro2 --require-pcb --emit-invoke rt.js` |
+| `scripts/eprj3-audit.mjs` | 确定性 `.eprj3`/`.esch2`/`.epcb2` 静态审查器（穿本体、压线/压框、标题栏避让、T 节点、悬空脚/NC、SCH↔PCB、DFM/EMC、Gerber）+ `--baseline` 语义 Diff（`new` vs `preexisting`、断网/换件引脚变化、冻结约束） | `node scripts/eprj3-audit.mjs <proj> --baseline <old> --frozen footprints,interfaces --strict` |
+| `scripts/sch-beautify.mjs` | 原理图美化 JSON 校验、`decouplingBanks`/`arrays` 批量排版、自动 T 节点拆线与 JLCEDA Pro 4.1 `invoke` JS 生成器 | `node scripts/sch-beautify.mjs examples/carrier-v2-beautify.json --out apply.js` |
+| `scripts/pcb-model.mjs` / `pcb-audit.mjs` | 统一 `.epcb2`/`board.json` 几何模型（精确 `ELLIPSE`/`OVAL`/`RECT` SDF、4L+ 叠层识别）与深度 PCB 静态检查（断网、焊盘重叠、板边净空、盘中孔、锐角、悬空线、丝印压焊盘、去耦/晶振距离、差分等长、长椭圆焊盘计数） | `node scripts/pcb-audit.mjs <proj> --json` |
+| `scripts/pcb-route.mjs` | `normalize-board`（无损将长椭圆 `ELLIPSE` 外包为 `OVAL` 解决 `easyeda-agent v1.26.2` 报错）、`solve`（零依赖离线多层 45° A* + PathFinder 拆线重布，原生 `ELLIPSE` SDF，输出 `plan-apply` JSON）、`dsn-audit`、`ses-to-plan` | `node scripts/pcb-route.mjs solve <proj> --out plan.json` |
+| `scripts/pcb-trials.mjs` | PCB 试布与回滚台账（`begin-round` / `record` / `list` / `adopt` / `discard` / `rollback-round` / `export-md`，存于 `.lceda-trials/`） | `node scripts/pcb-trials.mjs list <proj>` |
+| `scripts/pcb-render-svg.mjs` | 离线 2D PCB→SVG 渲染（暗/亮主题、分层过滤、`--ratsnest`、`--plan`、`--highlight-net`、`--highlight-file`、`--watermark`） | `node scripts/pcb-render-svg.mjs <proj> --ratsnest --out pcb.svg` |
+| `scripts/pcb-plan.mjs` | `design-ir.json` `pcb` 约束块校验与 `easyeda` CLI / `invoke` JS 计划编译器 | `node scripts/pcb-plan.mjs validate design-ir.json` |
+| `scripts/doctor.ps1` | Windows 一键环境自检（Node、`lceda-pro`、`easyeda`、`APP_PROJECT_DIR`、SPICE、MICU token/缓存、Skill 同步） | `.\scripts\doctor.ps1 -Workspace "<workspace>\board" [-FixAppProjectDir]` |
 
 ---
 
@@ -70,6 +120,12 @@ cd lceda-pcb-copilot
 
 # 仅更新文档/脚本，保留现有 mcp_config.json
 .\install.ps1 -SkipMcpConfig
+
+# 自动同步 Skill 并备份/合并写入 Claude .mcp.json 与 Codex config.toml，最后跑环境自检
+.\install.ps1 -SyncClaudeAndCodex -ConfigureClaudeMcp -ClaudeMcpPath ".\.mcp.json" -ConfigureCodexMcp -RunDoctor
+
+# 只读审查专用档位（可选 full / edit / readonly）
+.\install.ps1 -LcedaProfile readonly
 ```
 
 ### 配置 MICU Knowledge Token
@@ -175,6 +231,18 @@ args = []
 | `MICU_KNOWLEDGE_TIMEOUT_MS` | `260000` | 上游请求超时（毫秒；`datasheet_jobs` 自动延展） |
 | `MICU_MAX_CONCURRENCY` | `6` | 最大并发上游请求数 |
 | `LCEDA_PRO_BIN` | `lceda-pro.exe` / `lceda-pro` | `lceda-pro` 可执行文件路径 |
+| `LCEDA_PROFILE` | `full` | `lceda-pro-mcp-bridge.mjs` 权限档位：`readonly`（拦截写操作/开关窗/改模式）、`edit`（拦截 `stop`/`session.abort`/`mode`/`deleteProject`）、`full` |
+| `LCEDA_CONFIRM_WRITE` | `0` | 设为 `1` 时要求受控写操作/高危命令携带 `confirmWrite: true`（转发上游前自动剥离） |
+
+---
+
+## 测试
+
+```bash
+npm test
+```
+
+无需启动真实嘉立创 EDA 或 MICU 在线服务，使用内置 mock 服务器与合成 `.eprj3`/`.epro2` 夹具验证两个 MCP 桥接、权限档位、快照回滚、归档校验、确定性静态审查、美化拆线及仓库完整性。
 
 ---
 
@@ -182,22 +250,48 @@ args = []
 
 ```text
 lceda-pcb-copilot/
-├── plugin.json                        # Antigravity 插件清单
+├── plugin.json                        # Antigravity 插件清单 (v1.6.0)
+├── package.json                       # 零依赖 Node.js 测试脚本入口
+├── .gitattributes                     # 统一 LF/CRLF 换行与二进制规则
+├── .github/workflows/ci.yml           # 跨平台 Node 测试 + PowerShell 语法 CI
 ├── mcp_config.example.json            # MCP 配置模板（install.ps1 据此生成本机 mcp_config.json）
-├── install.ps1                        # Windows 安装脚本
+├── install.ps1                        # Windows 安装脚本（支持合并写入 Claude/Codex MCP 与 doctor）
 ├── assets/logo.svg                    # 插件图标
-├── rules/AGENTS.md                    # 工程规则（Antigravity 常驻）
 ├── agents/pcb-auditor.md              # 严格只读独立审查子代理
+├── rules/AGENTS.md                    # 工程规则（Antigravity 常驻）
+├── examples/
+│   ├── carrier-v2-beautify.json       # A4 四分区原理图美化配置示例
+│   └── carrier-v2-design-ir.json      # 完整 design-ir.json 示例（模块/供电树/BOM/延后项）
 ├── scripts/
 │   ├── micu-knowledge-mcp-bridge.mjs  # MICU 知识库 MCP 桥接（缓存/重试/并发/SSE）
-│   ├── lceda-pro-mcp-bridge.mjs       # JLCEDA Pro MCP 工具名清洗桥接
-│   └── sync-multi-agent.ps1           # 多端 Skill / Agent 同步脚本
-└── skills/pcb-design-workflow/
-    ├── SKILL.md                       # 六阶段主工作流
-    └── references/
-        ├── schematic-style-guide.md   # 原理图蓝灰虚线分区、三层标注与视觉验收门禁
-        ├── spice-verification.md      # 三层 SPICE 仿真指南
-        └── three-layer-playbook.md    # 工具职责矩阵与避坑清单
+│   ├── lceda-pro-mcp-bridge.mjs       # JLCEDA Pro MCP 工具名清洗与权限档位桥接
+│   ├── lceda-pro-policy.mjs           # readonly / edit / full 与 confirmWrite 策略模块
+│   ├── design-ledger.mjs              # design-ir 状态机、脏失效、供电树折算、KPI 与解读反查
+│   ├── sch-render-svg.mjs             # 离线 .esch2→SVG 渲染（水印/高亮）与系统框图编译
+│   ├── generate-reports.mjs           # 四份确定性交付报告（保留 AI_NARRATIVE 文字槽）
+│   ├── release-gate.mjs               # draft/ vs verified/ 双层发布门禁与可选 Webhook
+│   ├── checkpoint.mjs                 # 完整源码快照、校验、回滚与清理
+│   ├── epro2-verify.mjs               # .epro2/.epro 完整性校验与回读脚本生成
+│   ├── eprj3-audit.mjs                # 确定性 .eprj3/.esch2/.epcb2 静态审查器
+│   ├── eprj3-diff.mjs                 # Union-Find 语义网表 Diff 与回归标记模块
+│   ├── sch-beautify.mjs               # 原理图美化校验、批量阵列、T 节点拆线与 invoke 生成器
+│   ├── pcb-model.mjs                  # .epcb2 / board.json 统一几何模型与精确 ELLIPSE SDF
+│   ├── pcb-audit.mjs                  # 深度 PCB 静态检查（断网/重叠/板边/丝印/去耦/差分/ELLIPSE）
+│   ├── pcb-route.mjs                  # ELLIPSE 规范化 + 离线多层 A* 寻路 + DSN/SES 桥接
+│   ├── pcb-trials.mjs                 # PCB 试布台账（暂存/对比/采用/撤销本轮）
+│   ├── pcb-render-svg.mjs             # 离线 2D PCB→SVG 渲染器（分层/飞线/方案/高亮/水印）
+│   ├── pcb-plan.mjs                   # 声明式 PCB 叠层/规则/约束校验与计划编译器
+│   ├── doctor.ps1                     # Windows 一键环境与 APP_PROJECT_DIR 自检
+│   └── sync-multi-agent.ps1           # 多端全量 Skill / Agent SHA-256 同步脚本
+├── skills/
+│   ├── pcb-design-workflow/           # 六阶段总编排 + references/ (playbook/style/spice/dfm-emc)
+│   ├── pcb-layout/                    # Stage 5 PCB 布局、有序布线、试布对比与 SVG 预览 Skill
+│   ├── pcb-review/                    # 只读设计审查 Skill
+│   ├── sch-beautify/                  # 原理图美化重组 Skill
+│   ├── spice-sim/                     # 三层 SPICE 仿真调参 Skill
+│   ├── datasheet-to-lib/              # PDF 手册建库与 CBB 复用 Skill
+│   └── fab-release/                   # 嘉立创打板发布门禁 Skill
+└── tests/                             # 零依赖 Node 单元测试与 mock MCP 桥接测试
 ```
 
 ## 致谢与许可

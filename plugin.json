@@ -2,7 +2,7 @@
   "name": "lceda-pcb-copilot",
   "displayName": "JLCEDA Pro PCB Copilot",
   "description": "Six-stage interactive JLCEDA Pro PCB design suite: requirements clarification, quota-smart micu-knowledge LCSC BOM & datasheet verification, modular schematic capture, 3-tier SPICE verification (ngspice + LTspice MCP + NI Multisim), ordered PCB layout/routing/silkscreen/DRC via easyeda-agent, and lceda-pro manufacturing export.",
-  "version": "1.3.0",
+  "version": "1.6.0",
   "author": {
     "name": "zmjjcjb",
     "url": "https://github.com/zmjjcjb"

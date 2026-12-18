@@ -1,0 +1,49 @@
+{
+  "mode": "polish",
+  "sheetSize": "A4",
+  "titleBlockMargin": 25,
+  "replaceExistingZones": false,
+  "normalizeAllAttributes": true,
+  "markDanglingNc": false,
+  "schematicName": "Plan A 载板",
+  "pageName": "详细原理图",
+  "titleBlock": {
+    "Company": "nRF52840 无线 DAPLink",
+    "Version": "V2.0"
+  },
+  "zones": [
+    {
+      "bounds": [35, 400, 575, 785],
+      "title": "ProMicro nRF52840 核心模块",
+      "subtitle": "2×12 排针插座（PIN_MODE=LEFT_HS）；3V3 本地 100nF 去耦；未用脚显式标 NC",
+      "notes": [
+        "焊接提醒：对齐 USB-C 下方标准 12 针（左 006~106 / 右 RAW~009），切勿错插顶部 B+/B-；C2 紧贴 Pin16"
+      ]
+    },
+    {
+      "bounds": [600, 400, 1130, 785],
+      "title": "SWD / UART 调试接口",
+      "subtitle": "2×4 2.54mm 90° 弯针，兼容上游 WirelessDAP LEFT_HS 引脚定义",
+      "notes": [
+        "上排: 1-GND 2-SWCLK 3-SWDIO 4-NRST | 下排: 5-TX 6-RX 7-3V3 8-GND"
+      ]
+    },
+    {
+      "bounds": [35, 35, 435, 365],
+      "title": "2.4 GHz 射频前端",
+      "subtitle": "FPC 同轴直焊 + 0402 L 型匹配（L1 默认 0Ω，C1 DNP）",
+      "notes": [
+        "PCB: 左侧独立开放射频走廊，双面禁铜与禁过孔",
+        "天线: 32×10mm 焊接头 FPC，馈线 ≤ 3 cm 切勿绕圈"
+      ]
+    },
+    {
+      "bounds": [460, 220, 1130, 365],
+      "title": "机械安装孔",
+      "subtitle": "四角 M2.2 非金属化定位孔（NPTH），距板边 ≥ 1.8 mm",
+      "notes": [
+        "仅作外壳沉头 M2 螺钉定位，不接电气网络、不入 SMT BOM（所有引脚已标 NC）"
+      ]
+    }
+  ]
+}

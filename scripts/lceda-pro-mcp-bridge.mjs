@@ -1,10 +1,17 @@
 import { spawn } from 'node:child_process';
 import readline from 'node:readline';
+import { evaluateToolCall, normalizeProfile } from './lceda-pro-policy.mjs';
 
 const LCEDA_PRO_BIN =
   (process.env.LCEDA_PRO_BIN || '').trim() ||
   (process.platform === 'win32' ? 'lceda-pro.exe' : 'lceda-pro');
-const LCEDA_PRO_ARGS = ['--mcp', 'stdio'];
+const LCEDA_PRO_ARGS = process.env.LCEDA_PRO_ARGS
+  ? JSON.parse(process.env.LCEDA_PRO_ARGS)
+  : ['--mcp', 'stdio'];
+const LCEDA_PROFILE = normalizeProfile(process.env.LCEDA_PROFILE || 'full');
+const LCEDA_CONFIRM_WRITE = ['1', 'true', 'yes'].includes(
+  String(process.env.LCEDA_CONFIRM_WRITE || '').trim().toLowerCase(),
+);
 
 // Antigravity (and strict MCP tool-name validators) reject characters outside [a-zA-Z0-9_]
 // in tool names (e.g. `lceda-pro.help`, `lceda-pro.discover`, `lceda-pro.call`).
@@ -67,10 +74,19 @@ function rewriteServerMessage(msg) {
           tools: msg.result.tools.map((tool) => {
             if (!tool || typeof tool.name !== 'string') return tool;
             const safeName = sanitizeToolName(tool.name);
-            const desc =
+            let desc =
               typeof tool.description === 'string' && safeName !== tool.name
                 ? `${tool.description} (alias for ${tool.name})`
                 : tool.description;
+            if (
+              safeName === 'lceda_pro_call' &&
+              typeof desc === 'string' &&
+              (LCEDA_PROFILE !== 'full' || LCEDA_CONFIRM_WRITE)
+            ) {
+              const tags = [`profile=${LCEDA_PROFILE}`];
+              if (LCEDA_CONFIRM_WRITE) tags.push('confirmWrite=required');
+              desc = `${desc} [${tags.join(', ')}]`;
+            }
             return { ...tool, name: safeName, description: desc };
           }),
         },
@@ -80,26 +96,38 @@ function rewriteServerMessage(msg) {
   return msg;
 }
 
-function rewriteClientMessage(msg) {
-  if (!msg || typeof msg !== 'object') return msg;
+function processClientMessage(msg) {
+  if (!msg || typeof msg !== 'object') return { forward: msg };
+  if (msg.method === 'tools/call' && typeof msg.params?.name === 'string') {
+    const decision = evaluateToolCall(msg.params.name, msg.params.arguments, {
+      profile: LCEDA_PROFILE,
+      confirmWriteEnabled: LCEDA_CONFIRM_WRITE,
+    });
+    if (!decision.allowed) {
+      return {
+        blocked: {
+          jsonrpc: '2.0',
+          id: msg.id ?? null,
+          error: { code: -32001, message: decision.reason },
+        },
+      };
+    }
+    const rawName = safeToRaw.get(msg.params.name) || msg.params.name;
+    msg = {
+      ...msg,
+      params: {
+        ...msg.params,
+        name: rawName,
+        arguments: decision.sanitizedArgs,
+      },
+    };
+  }
   const hasId = msg.id !== undefined && msg.id !== null;
   if (hasId) pendingIds.add(msg.id);
   if (hasId && msg.method === 'tools/list') {
     pendingToolsListIds.add(msg.id);
   }
-  if (msg.method === 'tools/call' && typeof msg.params?.name === 'string') {
-    const rawName = safeToRaw.get(msg.params.name);
-    if (rawName) {
-      return {
-        ...msg,
-        params: {
-          ...msg.params,
-          name: rawName,
-        },
-      };
-    }
-  }
-  return msg;
+  return { forward: msg };
 }
 
 const child = spawn(LCEDA_PRO_BIN, LCEDA_PRO_ARGS, {
@@ -172,10 +200,27 @@ stdinRl.on('line', (line) => {
     }
     return;
   }
-  const rewritten = Array.isArray(parsed)
-    ? parsed.map(rewriteClientMessage)
-    : rewriteClientMessage(parsed);
-  child.stdin.write(`${JSON.stringify(rewritten)}\n`);
+  if (Array.isArray(parsed)) {
+    const toForward = [];
+    for (const item of parsed) {
+      const res = processClientMessage(item);
+      if (res.blocked) {
+        if (item?.id !== undefined && item?.id !== null) writeClient(res.blocked);
+      } else {
+        toForward.push(res.forward);
+      }
+    }
+    if (toForward.length > 0) {
+      child.stdin.write(`${JSON.stringify(toForward)}\n`);
+    }
+  } else {
+    const res = processClientMessage(parsed);
+    if (res.blocked) {
+      if (parsed?.id !== undefined && parsed?.id !== null) writeClient(res.blocked);
+    } else {
+      child.stdin.write(`${JSON.stringify(res.forward)}\n`);
+    }
+  }
 });
 
 stdinRl.on('close', () => {

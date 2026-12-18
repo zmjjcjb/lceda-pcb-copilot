@@ -1,15 +1,15 @@
 param(
+  [string]$HomeDir = $env:USERPROFILE,
   [switch]$IncludeDotAgents
 )
 
 $ErrorActionPreference = 'Stop'
 
 $pluginRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$homeDir = $env:USERPROFILE
-$srcSkill = Join-Path $pluginRoot 'skills\pcb-design-workflow'
+$skillsRoot = Join-Path $pluginRoot 'skills'
 $srcAuditor = Join-Path $pluginRoot 'agents\pcb-auditor.md'
 
-if (-not (Test-Path $srcSkill)) { throw "Missing source skill: $srcSkill" }
+if (-not (Test-Path $skillsRoot)) { throw "Missing source skills directory: $skillsRoot" }
 if (-not (Test-Path $srcAuditor)) { throw "Missing source auditor: $srcAuditor" }
 
 function Sync-Directory {
@@ -21,22 +21,58 @@ function Sync-Directory {
   Copy-Item -Path $Source -Destination $Destination -Recurse -Force
 }
 
-$targets = @(
-  (Join-Path $homeDir '.claude\skills\pcb-design-workflow'),
-  (Join-Path $homeDir '.codex\skills\pcb-design-workflow')
+$agentSkillRoots = @(
+  (Join-Path $HomeDir '.claude\skills'),
+  (Join-Path $HomeDir '.codex\skills')
 )
-
-$dotAgentsSkill = Join-Path $homeDir '.agents\skills\pcb-design-workflow'
+$dotAgentsRoot = Join-Path $HomeDir '.agents\skills'
 if ($IncludeDotAgents) {
-  $targets += $dotAgentsSkill
-} elseif (Test-Path $dotAgentsSkill) {
-  Remove-Item -Path $dotAgentsSkill -Recurse -Force
-  Write-Host "Removed duplicate Antigravity skill copy: $dotAgentsSkill"
+  $agentSkillRoots += $dotAgentsRoot
 }
 
-foreach ($dest in $targets) {
-  Sync-Directory -Source $srcSkill -Destination $dest
-  Write-Host "Synced skill -> $dest"
+$skillDirs = Get-ChildItem -Path $skillsRoot -Directory | Sort-Object Name
+if ($skillDirs.Count -eq 0) {
+  throw "No skill subdirectories found under $skillsRoot"
+}
+
+$totalFilesVerified = 0
+Write-Host "Syncing $($skillDirs.Count) skill(s) from $skillsRoot ..."
+
+foreach ($sd in $skillDirs) {
+  $skillName = $sd.Name
+  $srcSkill = $sd.FullName
+
+  if (-not $IncludeDotAgents) {
+    $dup = Join-Path $dotAgentsRoot $skillName
+    if (Test-Path $dup) {
+      Remove-Item -Path $dup -Recurse -Force
+      Write-Host "Removed duplicate Antigravity skill copy: $dup"
+    }
+  }
+
+  foreach ($root in $agentSkillRoots) {
+    $dest = Join-Path $root $skillName
+    Sync-Directory -Source $srcSkill -Destination $dest
+  }
+
+  # Recursive SHA-256 verification across every synced file
+  $srcFiles = Get-ChildItem -Path $srcSkill -File -Recurse | Sort-Object FullName
+  foreach ($sf in $srcFiles) {
+    $rel = $sf.FullName.Substring($srcSkill.Length).TrimStart('\')
+    $srcHash = (Get-FileHash $sf.FullName -Algorithm SHA256).Hash
+    foreach ($root in $agentSkillRoots) {
+      $dstFile = Join-Path (Join-Path $root $skillName) $rel
+      if (-not (Test-Path $dstFile)) {
+        throw "Missing synced file: $dstFile"
+      }
+      $dstHash = (Get-FileHash $dstFile -Algorithm SHA256).Hash
+      if ($dstHash -ne $srcHash) {
+        throw "Hash mismatch for $skillName\$rel in $root"
+      }
+    }
+    $totalFilesVerified += 1
+  }
+  Write-Host "  OK  $skillName ($($srcFiles.Count) file(s)) -> $($agentSkillRoots.Count) target(s)"
 }
 
 # Sync pcb-auditor to Claude Code with Claude-compatible read-only frontmatter
@@ -44,21 +80,10 @@ $auditorRaw = Get-Content -Path $srcAuditor -Raw -Encoding UTF8
 $claudeAuditor = $auditorRaw -replace '(?m)^subagent:\s*true\r?\n', ''
 $claudeAuditor = $claudeAuditor -replace '(?m)^mainAgent:\s*false\r?\n', ''
 $claudeAuditor = $claudeAuditor -replace '(?m)^tools:\s*\[read_file\]', 'tools: Read'
-$claudeAgentsDir = Join-Path $homeDir '.claude\agents'
+$claudeAgentsDir = Join-Path $HomeDir '.claude\agents'
 New-Item -ItemType Directory -Path $claudeAgentsDir -Force | Out-Null
 $claudeAuditorPath = Join-Path $claudeAgentsDir 'pcb-auditor.md'
 [System.IO.File]::WriteAllText($claudeAuditorPath, $claudeAuditor, (New-Object System.Text.UTF8Encoding($false)))
-Write-Host "Synced auditor -> $claudeAuditorPath"
+Write-Host "  OK  pcb-auditor -> $claudeAuditorPath"
 
-Write-Host "`nSHA-256 verification (pcb-design-workflow):"
-$relFiles = @('SKILL.md', 'references\schematic-style-guide.md', 'references\spice-verification.md', 'references\three-layer-playbook.md')
-foreach ($rel in $relFiles) {
-  $srcHash = (Get-FileHash (Join-Path $srcSkill $rel) -Algorithm SHA256).Hash
-  foreach ($dest in $targets) {
-    $dstHash = (Get-FileHash (Join-Path $dest $rel) -Algorithm SHA256).Hash
-    if ($dstHash -ne $srcHash) {
-      throw "Hash mismatch for $rel in $dest"
-    }
-  }
-  Write-Host "  OK  $rel  $srcHash"
-}
+Write-Host "`nSync complete: $($skillDirs.Count) skill(s), $totalFilesVerified file(s) SHA-256 verified."

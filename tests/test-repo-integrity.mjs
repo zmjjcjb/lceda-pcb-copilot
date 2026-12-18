@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const plugin = JSON.parse(fs.readFileSync(path.join(repoRoot, 'plugin.json'), 'utf8'));
+const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+const mcpExample = JSON.parse(fs.readFileSync(path.join(repoRoot, 'mcp_config.example.json'), 'utf8'));
+
+assert.equal(plugin.name, 'lceda-pcb-copilot');
+assert.equal(plugin.version, pkg.version, 'plugin.json and package.json versions must match');
+assert.ok(mcpExample.mcpServers, 'mcp_config.example.json must define mcpServers');
+
+// Antigravity strict MCP naming rules: <= 64 chars total and ^[a-zA-Z0-9_]+$ for tool names
+const expectedTools = {
+  'micu-knowledge': ['selection_context', 'parts_search', 'part_detail', 'parameter_lookup', 'datasheet_search', 'datasheet_read', 'datasheet_jobs'],
+  'lceda-pro': ['lceda_pro_help', 'lceda_pro_discover', 'lceda_pro_call'],
+  ltspice: ['list_open_designs', 'open_design', 'get_active_design_path', 'read_raw_waveforms', 'export_raw_waveforms', 'list_ltspice_reference_docs'],
+};
+for (const [serverKey, tools] of Object.entries(expectedTools)) {
+  assert.ok(mcpExample.mcpServers[serverKey], `missing server "${serverKey}" in mcp_config.example.json`);
+  for (const t of tools) {
+    assert.match(t, /^[a-zA-Z0-9_]+$/, `invalid tool name: ${t}`);
+    const full = `mcp_${plugin.name}_${serverKey}_${t}`;
+    assert.ok(full.length <= 64, `tool name exceeds 64-char limit (${full.length}): ${full}`);
+  }
+}
+
+// Verify every skill directory has SKILL.md with matching frontmatter name
+const skillsDir = path.join(repoRoot, 'skills');
+const expectedSkills = ['datasheet-to-lib', 'fab-release', 'pcb-design-workflow', 'pcb-layout', 'pcb-review', 'sch-beautify', 'spice-sim'];
+const actualSkills = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+assert.deepEqual(actualSkills, expectedSkills, 'expected 7 modular skills');
+
+for (const name of actualSkills) {
+  const mdPath = path.join(skillsDir, name, 'SKILL.md');
+  assert.ok(fs.existsSync(mdPath), `missing ${mdPath}`);
+  const text = fs.readFileSync(mdPath, 'utf8');
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  assert.ok(m, `missing YAML frontmatter in skills/${name}/SKILL.md`);
+  assert.match(m[1], new RegExp(`^name:\\s*${name}\\s*$`, 'm'), `frontmatter name mismatch in skills/${name}/SKILL.md`);
+  assert.match(m[1], /^description:/m, `missing description in skills/${name}/SKILL.md`);
+}
+
+// Verify pcb-auditor stays strictly read-only
+const auditor = fs.readFileSync(path.join(repoRoot, 'agents', 'pcb-auditor.md'), 'utf8');
+assert.match(auditor, /^tools:\s*\[read_file\]\s*$/m, 'pcb-auditor must remain strictly read-only');
+assert.match(auditor, /^subagent:\s*true\s*$/m);
+
+// Sanitization scan: no personal home path, secret tokens, or hardcoded personal workspaces
+const forbidden = [
+  /C:\\Users\\123/i,
+  /\/Users\/123/i,
+  /D:\\pcb-ai/i,
+  /free play/i,
+  /MICU_API_KEY/,
+  /ghp_[A-Za-z0-9]{20,}/,
+  /sk-[A-Za-z0-9]{20,}/,
+];
+const walk = (dir) => {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.name === '.git' || ent.name === 'node_modules') continue;
+    const full = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      walk(full);
+    } else if (ent.isFile() && /\.(md|mjs|js|json|ps1|yml|yaml|svg)$/i.test(ent.name)) {
+      if (full === path.resolve(fileURLToPath(import.meta.url))) continue;
+      const body = fs.readFileSync(full, 'utf8');
+      for (const re of forbidden) {
+        assert.ok(!re.test(body), `Forbidden pattern ${re} found in ${path.relative(repoRoot, full)}`);
+      }
+    }
+  }
+};
+walk(repoRoot);
+
+// README version badge matches plugin.json
+const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+assert.ok(readme.includes(`version-${plugin.version}`), 'README version badge must match plugin.json');
+
+console.log('ALL_REPO_INTEGRITY_TESTS_PASSED', { version: plugin.version, skills: actualSkills.length });
