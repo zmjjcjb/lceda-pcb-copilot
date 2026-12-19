@@ -657,6 +657,9 @@ export function extractPcbModelFromSections(sections, fileName = 'board.epcb2') 
     defViaHoleMil: 12,
     minViaOdMil: 19.68,
     defViaOdMil: 24,
+    thermalReliefSmd: null,
+    thermalReliefTh: null,
+    viaTented: null,
   };
 
   for (const r of pcbSec.records) {
@@ -803,6 +806,15 @@ export function extractPcbModelFromSections(sections, fileName = 'board.epcb2') 
         if (ctx.defInner > 0) rules.defViaHoleMil = round2(ctx.defInner * 2);
         if (ctx.minRadius > 0) rules.minViaOdMil = round2(ctx.minRadius * 2);
         if (ctx.defRadius > 0) rules.defViaOdMil = round2(ctx.defRadius * 2);
+      } else if (kind === 'COPPER') {
+        const sgl = ctx.sglPad?.content?.[0]?.connType;
+        const mul = ctx.mulPad?.content?.[0]?.connType;
+        if (sgl) rules.thermalReliefSmd = String(sgl).toUpperCase();
+        if (mul) rules.thermalReliefTh = String(mul).toUpperCase();
+      } else if (kind === 'SOLDER') {
+        if (ctx.viaTopExpan !== undefined && ctx.viaTopExpan !== null) {
+          rules.viaTented = Number(ctx.viaTopExpan) <= -500;
+        }
       } else if (kind === 'SAFE') {
         const mat = ctx.safeSpacing?.[0]?.content;
         if (Array.isArray(mat)) {

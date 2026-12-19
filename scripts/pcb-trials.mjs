@@ -20,9 +20,25 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { restoreCheckpoint, saveCheckpoint } from './checkpoint.mjs';
 import { auditPcbModel } from './pcb-audit.mjs';
+import { evaluatePcbCraft } from './pcb-craft-score.mjs';
 import { loadPcbModel, round2, round3 } from './pcb-model.mjs';
 
 const VALID_STATUSES = new Set(['tentative', 'candidate', 'adopted', 'superseded', 'discarded']);
+const VALID_MODES = new Set(['standard', 'master']);
+
+function resolveModeAndProfile({ mode = null, profile = null, noCraft = false, fallbackMode = 'standard', fallbackProfile = null } = {}) {
+  if (mode !== null && mode !== undefined && mode !== '' && !VALID_MODES.has(mode)) {
+    throw new Error(`Invalid mode "${mode}" (expected "standard" or "master")`);
+  }
+  const hasMode = mode !== null && mode !== undefined && mode !== '';
+  const hasProfile = profile !== null && profile !== undefined && profile !== '';
+  if (noCraft) {
+    return { effMode: hasMode ? mode : fallbackMode || 'standard', effProfile: null };
+  }
+  const effMode = hasMode ? mode : hasProfile ? 'master' : fallbackMode || 'standard';
+  const effProfile = effMode === 'master' ? (hasProfile ? profile : fallbackProfile || 'balanced') : null;
+  return { effMode, effProfile };
+}
 
 function resolveProject(rawPath) {
   const abs = path.resolve(rawPath);
@@ -81,11 +97,16 @@ function parseDrcSummary(drcPath) {
   };
 }
 
-function measurePcb(rawPath, drcPath) {
+function measurePcb(rawPath, drcPath, profile = null) {
   const model = loadPcbModel(rawPath);
   const findings = { blocker: [], warning: [], info: [], pass: [] };
   const audited = auditPcbModel(model, findings, {});
   const drc = parseDrcSummary(drcPath);
+  let craft = null;
+  if (profile) {
+    const cr = evaluatePcbCraft(model, { profile });
+    craft = { profile: cr.profile, score: cr.score, rawGrade: cr.rawGrade, effectiveGrade: cr.effectiveGrade };
+  }
   return {
     copperLayers: audited.copperLayers,
     unroutedBreaks: audited.metrics.unroutedBreaks,
@@ -97,6 +118,7 @@ function measurePcb(rawPath, drcPath) {
     auditBlockers: findings.blocker.length,
     auditWarnings: findings.warning.length,
     drc,
+    craft,
   };
 }
 
@@ -115,18 +137,21 @@ function fmtDelta(n, suffix = '') {
   return `${n > 0 ? '+' : ''}${n}${suffix}`;
 }
 
-export function beginRound(rawPath, { note = '', store, cpStore, drcPath } = {}) {
+export function beginRound(rawPath, { note = '', mode = null, profile = null, noCraft = false, store, cpStore, drcPath } = {}) {
+  const { effMode, effProfile } = resolveModeAndProfile({ mode, profile, noCraft });
   const proj = resolveProject(rawPath);
   const ledgerPath = defaultLedgerPath(proj, store);
   const ledger = loadLedger(ledgerPath, proj);
   const roundNo = ledger.rounds.length > 0 ? Math.max(...ledger.rounds.map((r) => r.round)) + 1 : 1;
   const cp = saveCheckpoint(proj.input, { label: `pcb-r${roundNo}-base`, store: cpStore });
-  const baseline = measurePcb(proj.input, drcPath);
+  const baseline = measurePcb(proj.input, drcPath, effProfile);
   const round = {
     round: roundNo,
     startedAt: new Date().toISOString(),
     status: 'active',
     note,
+    mode: effMode,
+    profile: effProfile,
     baseCheckpointId: cp.id,
     baseline,
     adoptedTrialId: null,
@@ -150,7 +175,7 @@ function getTargetRound(ledger, roundNo) {
 
 export function recordTrial(
   rawPath,
-  { label = 'trial', engine = 'manual', status = 'tentative', note = '', roundNo, store, cpStore, drcPath } = {},
+  { label = 'trial', engine = 'manual', status = 'tentative', note = '', mode = null, profile = null, noCraft = false, roundNo, store, cpStore, drcPath } = {},
 ) {
   if (!VALID_STATUSES.has(status)) {
     throw new Error(`Invalid status "${status}" (expected one of: ${[...VALID_STATUSES].join(', ')})`);
@@ -161,14 +186,17 @@ export function recordTrial(
   let round = getTargetRound(ledger, roundNo);
   if (!round) {
     // Auto-start round 1 with current state as baseline only if user called record directly
+    const init = resolveModeAndProfile({ mode, profile, noCraft });
     const baseCp = saveCheckpoint(proj.input, { label: 'pcb-r1-base', store: cpStore });
     round = {
       round: 1,
       startedAt: new Date().toISOString(),
       status: 'active',
       note: 'Auto-created round on first trial record',
+      mode: init.effMode,
+      profile: init.effProfile,
       baseCheckpointId: baseCp.id,
-      baseline: measurePcb(proj.input, drcPath),
+      baseline: measurePcb(proj.input, drcPath, init.effProfile),
       adoptedTrialId: null,
       trials: [],
     };
@@ -177,7 +205,15 @@ export function recordTrial(
   const seq = round.trials.length + 1;
   const trialId = `R${round.round}-T${seq}`;
   const cp = saveCheckpoint(proj.input, { label: `pcb-${trialId.toLowerCase()}-${label}`, store: cpStore });
-  const metrics = measurePcb(proj.input, drcPath);
+  const roundFallbackMode = round.mode || (round.profile ? 'master' : 'standard');
+  const { effProfile } = resolveModeAndProfile({
+    mode,
+    profile,
+    noCraft,
+    fallbackMode: roundFallbackMode,
+    fallbackProfile: round.profile || null,
+  });
+  const metrics = measurePcb(proj.input, drcPath, effProfile);
   const prevMetrics = round.trials.length > 0 ? round.trials[round.trials.length - 1].metrics : round.baseline;
   const trial = {
     id: trialId,
@@ -282,26 +318,36 @@ export function formatTrialsMarkdown(data) {
   }
   for (const r of data.rounds) {
     const b = r.baseline || {};
-    lines.push(`## Round ${r.round} (${r.status})${r.adoptedTrialId ? ` — 已采用 \`${r.adoptedTrialId}\`` : ''}`);
+    const rMode = r.mode || (r.profile ? 'master' : 'standard');
+    const modeTag = rMode === 'master' && r.profile ? `master/${r.profile}` : rMode;
+    const baseCraft = b.craft ? ` | 工艺分=${b.craft.score} (${b.craft.rawGrade})` : '';
+    lines.push(`## Round ${r.round} (${r.status} · ${modeTag})${r.adoptedTrialId ? ` — 已采用 \`${r.adoptedTrialId}\`` : ''}`);
     if (r.note) lines.push(`> ${r.note}`);
     lines.push(
-      `- **基线快照**: \`${r.baseCheckpointId}\` | 断点=${b.unroutedBreaks ?? '—'} | 过孔=${b.viaCount ?? '—'} | 线长=${b.totalTraceLengthMm ?? '—'} mm | Audit Blockers=${b.auditBlockers ?? '—'}`,
+      `- **基线快照**: \`${r.baseCheckpointId}\` | 断点=${b.unroutedBreaks ?? '—'} | 过孔=${b.viaCount ?? '—'} | 线长=${b.totalTraceLengthMm ?? '—'} mm${baseCraft} | Audit Blockers=${b.auditBlockers ?? '—'}`,
     );
     lines.push('');
-    lines.push('| 试布 ID | 标签 | 引擎 | 状态 | 断点 (Δ) | 过孔 (Δ) | 线长 mm (Δ) | DRC / Blocker | 备注 |');
-    lines.push('|---|---|---|---|---|---|---|---|---|');
+    lines.push('| 试布 ID | 标签 | 引擎 | 状态 | 断点 (Δ) | 过孔 (Δ) | 线长 mm (Δ) | 工艺分 | DRC / Blocker | 备注 |');
+    lines.push('|---|---|---|---|---|---|---|---|---|---|');
     if (r.trials.length === 0) {
-      lines.push('| _暂无试布_ | | | | | | | | |');
+      lines.push('| _暂无试布_ | | | | | | | | | |');
     } else {
       for (const t of r.trials) {
         const m = t.metrics || {};
         const d = t.deltaVsBase || {};
         const drcText = m.drc ? (m.drc.passed ? 'DRC PASS' : `DRC ${m.drc.total} err`) : `B:${m.auditBlockers ?? '—'} W:${m.auditWarnings ?? '—'}`;
+        const craftText = m.craft ? `${m.craft.score} (${m.craft.rawGrade})` : '—';
         const mark = t.status === 'adopted' ? '**adopted**' : t.status;
         lines.push(
-          `| \`${t.id}\` | ${t.label} | \`${t.engine}\` | ${mark} | ${m.unroutedBreaks ?? '—'} (${fmtDelta(d.breaks)}) | ${m.viaCount ?? '—'} (${fmtDelta(d.vias)}) | ${round2(m.totalTraceLengthMm)} (${fmtDelta(round2(d.lengthMm))}) | ${drcText} | ${t.note || ''} |`,
+          `| \`${t.id}\` | ${t.label} | \`${t.engine}\` | ${mark} | ${m.unroutedBreaks ?? '—'} (${fmtDelta(d.breaks)}) | ${m.viaCount ?? '—'} (${fmtDelta(d.vias)}) | ${round2(m.totalTraceLengthMm)} (${fmtDelta(round2(d.lengthMm))}) | ${craftText} | ${drcText} | ${t.note || ''} |`,
         );
       }
+    }
+    if (rMode !== 'master' && !(r.trials || []).some((t) => t.metrics?.craft)) {
+      lines.push('');
+      lines.push(
+        '> 提示：本轮为标准模式，未开启 6 维工艺评分；可加 `--mode master --profile balanced|hand-solder|smt-compact|exam` 启用 PCB 大师模式评分。',
+      );
     }
     lines.push('');
   }
@@ -311,7 +357,7 @@ export function formatTrialsMarkdown(data) {
 function parseArgs(argv) {
   const positional = [];
   const flags = {};
-  const bools = new Set(['json', 'confirm', 'help']);
+  const bools = new Set(['json', 'confirm', 'help', 'no-craft']);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a.startsWith('--')) {
@@ -330,8 +376,8 @@ function parseArgs(argv) {
 
 function printUsage() {
   console.log(`Usage:
-  node scripts/pcb-trials.mjs begin-round <project> [--note "..."] [--drc drc.json] [--json]
-  node scripts/pcb-trials.mjs record <project> --label <tag> [--engine easyeda-solve|pcb-route|freerouting|official|manual] [--status tentative|candidate] [--drc drc.json] [--note "..."] [--round N] [--json]
+  node scripts/pcb-trials.mjs begin-round <project> [--note "..."] [--mode standard|master] [--profile balanced|hand-solder|smt-compact|exam] [--no-craft] [--drc drc.json] [--json]
+  node scripts/pcb-trials.mjs record <project> --label <tag> [--engine easyeda-solve|pcb-route|freerouting|official|manual] [--status tentative|candidate] [--mode standard|master] [--profile <name>] [--no-craft] [--drc drc.json] [--note "..."] [--round N] [--json]
   node scripts/pcb-trials.mjs list <project> [--round N] [--json]
   node scripts/pcb-trials.mjs adopt <project> <trialId> [--confirm] [--json]
   node scripts/pcb-trials.mjs discard <project> <trialId> [--reason "..."] [--json]
@@ -353,6 +399,9 @@ if (isMain) {
       cpStore: flags['cp-store'],
       roundNo: flags.round !== undefined ? Number(flags.round) : undefined,
       drcPath: flags.drc,
+      mode: flags.mode || null,
+      profile: flags.profile || null,
+      noCraft: Boolean(flags['no-craft']),
     };
     let res;
     if (cmd === 'begin-round') {

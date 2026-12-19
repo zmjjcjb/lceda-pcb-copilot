@@ -43,6 +43,9 @@ try {
   writeBoard(proj, 'none');
 
   const r1 = beginRound(proj, { note: 'Route SIG' });
+  assert.equal(r1.round.mode, 'standard');
+  assert.equal(r1.round.profile, null);
+  assert.equal(r1.round.baseline.craft, null);
   assert.equal(r1.round.baseline.unroutedBreaks, 1);
 
   // Trial 1: 0 vias
@@ -78,6 +81,8 @@ try {
   const listed = listTrials(proj);
   const md = formatTrialsMarkdown(listed);
   assert.ok(md.includes('R1-T1') && md.includes('**adopted**') && md.includes('DRC PASS'));
+  assert.ok(md.includes('completed · standard'), 'standard round header should show mode');
+  assert.ok(md.includes('标准模式，未开启 6 维工艺评分'), 'standard round should include master-mode reminder');
 
   // Round 2 rollback
   const r2 = beginRound(proj, { note: 'Experiment' });
@@ -88,6 +93,29 @@ try {
   const rb = rollbackRound(proj, { roundNo: r2.round.round, confirm: true });
   assert.equal(rb.rolledBack, true);
   assert.ok(!fs.readFileSync(path.join(proj, 'pcb', 'demo.epcb2'), 'utf8').includes('"VIA"'));
+
+  // Round 3: master mode defaults profile to balanced & computes craft score; noCraft & standard skip it
+  const r3 = beginRound(proj, { mode: 'master', note: 'Master polish' });
+  assert.equal(r3.round.mode, 'master');
+  assert.equal(r3.round.profile, 'balanced');
+  assert.equal(typeof r3.round.baseline.craft?.score, 'number');
+  const r3t1 = recordTrial(proj, { label: 'm1', engine: 'manual', roundNo: r3.round.round });
+  assert.equal(typeof r3t1.trial.metrics.craft?.score, 'number');
+  assert.equal(r3t1.trial.metrics.craft.profile, 'balanced');
+  const r3t2 = recordTrial(proj, { label: 'm2-skip', engine: 'manual', noCraft: true, roundNo: r3.round.round });
+  assert.equal(r3t2.trial.metrics.craft, null);
+  const r3t3 = recordTrial(proj, { label: 'm3-std', engine: 'manual', mode: 'standard', roundNo: r3.round.round });
+  assert.equal(r3t3.trial.metrics.craft, null);
+  const mdR3 = formatTrialsMarkdown(listTrials(proj, { roundNo: r3.round.round }));
+  assert.ok(mdR3.includes('active · master/balanced'), 'master round header should show mode/profile');
+  assert.ok(!mdR3.includes('标准模式，未开启 6 维工艺评分'), 'master round must not show standard-mode reminder');
+
+  // Round 4: explicit profile infers master mode; invalid mode throws
+  const r4 = beginRound(proj, { profile: 'hand-solder' });
+  assert.equal(r4.round.mode, 'master');
+  assert.equal(r4.round.profile, 'hand-solder');
+  assert.equal(r4.round.baseline.craft.profile, 'hand-solder');
+  assert.throws(() => beginRound(proj, { mode: 'invalid' }), /Invalid mode/);
 
   console.log('ALL_PCB_TRIALS_TESTS_PASSED', { rounds: listTrials(proj).rounds.length });
 } finally {

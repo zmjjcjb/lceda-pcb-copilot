@@ -30,9 +30,9 @@ for (const [serverKey, tools] of Object.entries(expectedTools)) {
 
 // Verify every skill directory has SKILL.md with matching frontmatter name
 const skillsDir = path.join(repoRoot, 'skills');
-const expectedSkills = ['datasheet-to-lib', 'fab-release', 'pcb-design-workflow', 'pcb-layout', 'pcb-review', 'sch-beautify', 'spice-sim'];
+const expectedSkills = ['datasheet-to-lib', 'fab-release', 'pcb-design-workflow', 'pcb-layout', 'pcb-master', 'pcb-review', 'sch-beautify', 'spice-sim'];
 const actualSkills = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
-assert.deepEqual(actualSkills, expectedSkills, 'expected 7 modular skills');
+assert.deepEqual(actualSkills, expectedSkills, 'expected 8 modular skills');
 
 for (const name of actualSkills) {
   const mdPath = path.join(skillsDir, name, 'SKILL.md');
@@ -48,6 +48,17 @@ for (const name of actualSkills) {
 const auditor = fs.readFileSync(path.join(repoRoot, 'agents', 'pcb-auditor.md'), 'utf8');
 assert.match(auditor, /^tools:\s*\[read_file\]\s*$/m, 'pcb-auditor must remain strictly read-only');
 assert.match(auditor, /^subagent:\s*true\s*$/m);
+
+// Verify pcb-master subagent & craftsmanship handbook exist
+const masterPath = path.join(repoRoot, 'agents', 'pcb-master.md');
+assert.ok(fs.existsSync(masterPath), 'missing agents/pcb-master.md');
+const master = fs.readFileSync(masterPath, 'utf8');
+assert.match(master, /^name:\s*pcb-master\s*$/m);
+assert.match(master, /^subagent:\s*true\s*$/m);
+assert.ok(
+  fs.existsSync(path.join(repoRoot, 'skills', 'pcb-layout', 'references', 'master-craftsmanship.md')),
+  'missing skills/pcb-layout/references/master-craftsmanship.md',
+);
 
 // Sanitization scan: no personal home path, secret tokens, or hardcoded personal workspaces
 const forbidden = [

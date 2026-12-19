@@ -22,11 +22,28 @@ Optimize placement, route incrementally with trial checkpoints, work around the 
 
 ---
 
+## 0. Choose PCB Mode (Mandatory Reminder)
+
+**Never silently skip `master` mode without informing the user it exists.** If `design-ir.json` `meta.pcbMode` is unset (or the user has not chosen in this session), briefly present both modes and ask before editing:
+
+| Mode | Goal | When to Choose |
+|---|---|---|
+| **`standard`（标准模式）** | Fast path to functional connectivity, basic DFM/EMC, and DRC 0 (still retains `pcb-route.mjs` aesthetic bias & `eprj3-audit.mjs`; no forced multi-round polish) | Quick bring-up prototype or user asks for fastest route to DRC 0 |
+| **`master`（大师模式）** | Adds curated P0–P7 doctrine ([master-craftsmanship.md](./references/master-craftsmanship.md)), 6-dim `pcb-craft-score.mjs` scoring, `pcb-master` subagent polish, 20-second visual card, and `--craft` report/gate checks | Hand-soldering, display/production boards, contests, or when user cares about aesthetics & reworkability |
+
+For `master` mode, also confirm the craft profile: `balanced` *(default)*, `hand-solder`, `smt-compact`, or `exam`.
+
+---
+
 ## 1. Snapshot, Baseline & Constraint Plan
 
 1. **Start an optimization round** (automatically takes a baseline checkpoint outside `.eprj3` in sibling `.lceda-checkpoints/` and records baseline breaks/vias/length/blockers):
    ```bash
-   node <PLUGIN_DIR>/scripts/pcb-trials.mjs begin-round <projectDir> --note "Initial layout & routing round"
+   # Standard mode (fast path; prints a reminder about master craft scoring in list/export-md)
+   node <PLUGIN_DIR>/scripts/pcb-trials.mjs begin-round <projectDir> --mode standard --note "Initial layout & routing round"
+
+   # Master mode (tracks 6-dim craft score per trial; --mode master defaults to --profile balanced; add --no-craft to skip scoring)
+   node <PLUGIN_DIR>/scripts/pcb-trials.mjs begin-round <projectDir> --mode master --profile balanced --note "Master layout & routing round"
    ```
 2. **Validate declarative PCB constraints** (if `design-ir.json` includes a `pcb` block):
    ```bash
@@ -128,4 +145,6 @@ node <PLUGIN_DIR>/scripts/pcb-trials.mjs rollback-round <projectDir> --confirm
    easyeda pcb drc --json
    easyeda pcb check --strict
    ```
-4. Re-run `eprj3-audit.mjs <projectDir> --baseline <baseCheckpoint> --strict` and inspect exported top/bottom PCB PNGs (`read_file`) plus 3D STEP (`gemcad_viewer_file` when available).
+4. Re-run `eprj3-audit.mjs <projectDir> --baseline <baseCheckpoint> --strict`, then close according to the chosen mode:
+   - **`master` mode**: Evaluate craftsmanship beyond DRC 0 with `pcb-craft-score.mjs <projectDir> --profile balanced|hand-solder|smt-compact|exam` (see [master-craftsmanship.md](./references/master-craftsmanship.md) and the [pcb-master](../pcb-master/SKILL.md) skill / `pcb-master` subagent for deep polishing: `neckdown-plan`, `teardrop-plan` excluding RF/XTAL + repour, `beautify`, `silk-plan`). Inspect exported top/bottom PCB PNGs (`read_file`) against the 20-second visual inspection card, plus 3D STEP (`gemcad_viewer_file` when available).
+   - **`standard` mode (mandatory exit reminder)**: Inspect exported top/bottom PCB PNGs (`read_file`) and 3D STEP, **and explicitly append a 1-line reminder** telling the user they can run a one-shot `pcb-craft-score.mjs` check or switch to `master` mode (`balanced` / `hand-solder` / `smt-compact` / `exam`) to polish routing aesthetics, hand-solderability, screw-head keepouts, and silkscreen before ordering.

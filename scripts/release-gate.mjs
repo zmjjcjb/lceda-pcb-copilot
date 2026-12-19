@@ -24,7 +24,17 @@ function sha256(filePath) {
   return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
-export function evaluateReleaseGate({ tier = 'draft', ir = null, audit = null, epro2Verify = null, drc = null, artifacts = [] } = {}) {
+export function evaluateReleaseGate({
+  tier = 'draft',
+  ir = null,
+  audit = null,
+  epro2Verify = null,
+  drc = null,
+  craft = null,
+  minCraftScore = 80,
+  strictCraft = false,
+  artifacts = [],
+} = {}) {
   if (!['draft', 'verified'].includes(tier)) {
     throw new Error(`Invalid tier "${tier}" (expected "draft" or "verified")`);
   }
@@ -74,6 +84,29 @@ export function evaluateReleaseGate({ tier = 'draft', ir = null, audit = null, e
       failures.push(`Native PCB DRC failed with ${errCount} violation(s).`);
     }
   }
+  if (craft) {
+    if (craft.blocked === true) {
+      const nBlock = craft.blockingCount ?? (Array.isArray(craft.blocking) ? craft.blocking.length : 1);
+      failures.push(`PCB Master craft-score reports ${nBlock} hard blocker(s).`);
+    }
+    if (typeof craft.score === 'number' && craft.score < minCraftScore) {
+      const msg = strictCraft
+        ? `PCB Master craft score (${craft.score}/100, ${craft.effectiveGrade}, profile=${craft.profile}) is below required ${minCraftScore} (--strict-craft).`
+        : `PCB Master craft score (${craft.score}/100, ${craft.effectiveGrade}, profile=${craft.profile}) is below recommended ${minCraftScore}; run pcb-master polish or pass --strict-craft to enforce.`;
+      if (strictCraft) failures.push(msg);
+      else warnings.push(msg);
+    }
+  } else if (strictCraft) {
+    failures.push('PCB Master craft-score JSON is required when --strict-craft is enabled.');
+  } else if (ir?.meta?.pcbMode === 'master') {
+    warnings.push(
+      'PCB mode is "master" in design-ir.json, but craft-score JSON is not attached — run scripts/pcb-craft-score.mjs and pass --craft <craft-score.json> before ordering (or pass --strict-craft to enforce).',
+    );
+  } else {
+    warnings.push(
+      'PCB Master craft-score not attached (standard mode) — optional: run scripts/pcb-craft-score.mjs --profile balanced|hand-solder|smt-compact|exam (or invoke pcb-master) to inspect routing aesthetics, hand-solderability, screw-head keepouts, and silkscreen before ordering.',
+    );
+  }
 
   const checkedArtifacts = [];
   for (const a of artifacts) {
@@ -94,8 +127,19 @@ export function evaluateReleaseGate({ tier = 'draft', ir = null, audit = null, e
   return { allowed, tier, passed: failures.length === 0, failures, warnings, openDeferred, artifacts: checkedArtifacts };
 }
 
-export function stageRelease({ tier = 'draft', outDir, ir = null, audit = null, epro2Verify = null, drc = null, artifacts = [] }) {
-  const gate = evaluateReleaseGate({ tier, ir, audit, epro2Verify, drc, artifacts });
+export function stageRelease({
+  tier = 'draft',
+  outDir,
+  ir = null,
+  audit = null,
+  epro2Verify = null,
+  drc = null,
+  craft = null,
+  minCraftScore = 80,
+  strictCraft = false,
+  artifacts = [],
+}) {
+  const gate = evaluateReleaseGate({ tier, ir, audit, epro2Verify, drc, craft, minCraftScore, strictCraft, artifacts });
   const absOut = path.resolve(outDir);
   const tierDir = path.join(absOut, tier);
   fs.mkdirSync(absOut, { recursive: true });
@@ -124,6 +168,16 @@ export function stageRelease({ tier = 'draft', outDir, ir = null, audit = null, 
     failures: gate.failures,
     warnings: gate.warnings,
     openDeferred: gate.openDeferred.map((d) => ({ id: d.id, category: d.category, summary: d.summary })),
+    pcbMode: ir?.meta?.pcbMode || (craft ? 'master' : 'standard'),
+    craftSummary: craft
+      ? {
+          profile: craft.profile,
+          score: craft.score,
+          rawGrade: craft.rawGrade,
+          effectiveGrade: craft.effectiveGrade,
+          blocked: Boolean(craft.blocked),
+        }
+      : null,
     pcbMetrics: (audit?.pcbs || []).map((p) => ({ file: p.file, copperLayers: p.copperLayers, ...(p.metrics || {}) })),
     files: gate.artifacts.map((a) => ({ name: a.name, size: a.size, sha256: a.sha256 })),
   };
@@ -154,7 +208,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const k = a.slice(2);
-      if (['json', 'help'].includes(k)) flags[k] = true;
+      if (['json', 'help', 'strict-craft'].includes(k)) flags[k] = true;
       else {
         flags[k] = argv[i + 1];
         i += 1;
@@ -179,17 +233,29 @@ Options:
   --audit <eprj3-audit.json>    Deterministic audit JSON (required for --tier verified)
   --epro2-verify <verify.json>  Archive verification JSON
   --drc <pcb-drc.json>          Optional native PCB DRC JSON (blocks verified if failed)
+  --craft <craft-score.json>    Optional PCB Master 6-dim craft-score JSON (blocks on hard blockers)
+  --min-craft-score <N>         Recommended minimum craft score (default: 80)
+  --strict-craft                Fail gate if craft score < --min-craft-score (or --craft omitted)
   --artifacts <f1,f2,...>       Comma-separated deliverable files to verify & copy
   --webhook-url <url>           Optional Feishu/generic webhook notification
   --json                        Output JSON`);
       process.exit(0);
     }
     const ir = flags.ir && fs.existsSync(flags.ir) ? JSON.parse(fs.readFileSync(flags.ir, 'utf8').replace(/^\uFEFF/, '')) : null;
-    const audit = flags.audit && fs.existsSync(flags.audit) ? JSON.parse(fs.readFileSync(flags.audit, 'utf8')) : null;
-    const epro2Verify = flags['epro2-verify'] && fs.existsSync(flags['epro2-verify']) ? JSON.parse(fs.readFileSync(flags['epro2-verify'], 'utf8')) : null;
-    const drc = flags.drc && fs.existsSync(flags.drc) ? JSON.parse(fs.readFileSync(flags.drc, 'utf8')) : null;
+    const audit = flags.audit && fs.existsSync(flags.audit) ? JSON.parse(fs.readFileSync(flags.audit, 'utf8').replace(/^\uFEFF/, '')) : null;
+    const epro2Verify = flags['epro2-verify'] && fs.existsSync(flags['epro2-verify']) ? JSON.parse(fs.readFileSync(flags['epro2-verify'], 'utf8').replace(/^\uFEFF/, '')) : null;
+    const drc = flags.drc && fs.existsSync(flags.drc) ? JSON.parse(fs.readFileSync(flags.drc, 'utf8').replace(/^\uFEFF/, '')) : null;
+    if (flags.craft && !fs.existsSync(flags.craft)) {
+      throw new Error(`Craft score file not found: ${path.resolve(flags.craft)}`);
+    }
+    const craft = flags.craft ? JSON.parse(fs.readFileSync(flags.craft, 'utf8').replace(/^\uFEFF/, '')) : null;
+    const minCraftScore = flags['min-craft-score'] !== undefined ? Number(flags['min-craft-score']) : 80;
+    if (!Number.isFinite(minCraftScore) || minCraftScore < 0 || minCraftScore > 100) {
+      throw new Error(`Invalid --min-craft-score "${flags['min-craft-score']}" (expected 0..100)`);
+    }
+    const strictCraft = Boolean(flags['strict-craft']);
     const artifacts = flags.artifacts ? flags.artifacts.split(',').map((s) => s.trim()).filter(Boolean) : [];
-    const res = stageRelease({ tier: flags.tier || 'draft', outDir: flags.out, ir, audit, epro2Verify, drc, artifacts });
+    const res = stageRelease({ tier: flags.tier || 'draft', outDir: flags.out, ir, audit, epro2Verify, drc, craft, minCraftScore, strictCraft, artifacts });
 
     if (flags['webhook-url']) {
       res.webhook = await sendWebhook(flags['webhook-url'], res.manifest || { project: '', version: '', tier: flags.tier, gatePassed: false, warnings: res.gate.warnings, openDeferred: res.gate.openDeferred }, res.staged);
@@ -199,9 +265,11 @@ Options:
       console.log(JSON.stringify(res, null, 2));
     } else if (res.staged) {
       console.log(`Staged ${res.manifest.files.length} artifact(s) -> ${res.tierDir} (watermarked=${res.manifest.watermarked})`);
+      for (const w of res.gate.warnings) console.log(`  [WARN] ${w}`);
     } else {
       console.error(`BLOCKED (${res.gate.tier}):`);
       for (const f of res.gate.failures) console.error(`  - ${f}`);
+      for (const w of res.gate.warnings) console.error(`  [WARN] ${w}`);
       console.error(`See ${res.reportPath}`);
     }
     if (!res.staged) process.exit(1);

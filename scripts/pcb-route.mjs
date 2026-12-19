@@ -269,6 +269,8 @@ export function solveRouting(model, opts = {}) {
   const maxStates = Math.max(2000, Number(opts.maxStates) || 120000);
   const conservativeOval = Boolean(opts.conservativeOval);
   const includeGnd = Boolean(opts.includeGnd);
+  const preferHv = opts.preferHv !== false && numLayers >= 2;
+  const protectBottom = opts.protectBottom !== false && model.copperLayers <= 2 && numLayers >= 2;
   const ignoreNets = new Set(Array.isArray(opts.ignoreNets) ? opts.ignoreNets : []);
   const requestedNets = Array.isArray(opts.nets) && opts.nets.length > 0 ? new Set(opts.nets) : null;
   const rerouteAll = Boolean(opts.rerouteAll);
@@ -653,7 +655,7 @@ export function solveRouting(model, opts = {}) {
   const closed = new Int32Array(totalCells);
   let stampTick = 1;
 
-  const routeTask = (task, presentPenalty, allowCongestion) => {
+  const routeTask = (task, presentPenalty, allowCongestion, useAesthetics = true) => {
     const nid = getNetId(task.net);
     const starts = padEntryCells(task.from, nid);
     const goals = new Set(padEntryCells(task.to, nid));
@@ -726,9 +728,25 @@ export function solveRouting(model, opts = {}) {
         }
         const other = isEndpoint ? 0 : otherNetCountAt(nIdx, nid);
         if (!allowCongestion && other > 0) continue;
-        const bendCost = pDir !== -1 && pDir !== di && pDir < 8 ? 2.5 : 0;
-        const congCost = other > 0 ? (1 + historyCost[nIdx]) * (1 + presentPenalty * other) * step * 2 : 0;
-        const candG = curG + moveCost + bendCost + congCost;
+        // Master aesthetic costs (gentle tie-breakers so P0 routability always beats P7 aesthetics):
+        // penalize bends, penalize rapid reversing jogs (staircases), gently prefer H/V layers,
+        // and gently protect 2L Bottom GND plane from long cuts.
+        const isBend = pDir !== -1 && pDir !== di && pDir < 8;
+        const bendCost = isBend ? (useAesthetics ? 5.0 : 2.0) : 0;
+        let jogPenalty = 0;
+        if (useAesthetics && isBend && parent[cur] !== -1) {
+          const ppDir = parentDir[parent[cur]];
+          if (ppDir === di) jogPenalty = 6.0; // rapid 1-step staircase back to same heading
+        }
+        let layerBias = 0;
+        if (useAesthetics && preferHv && di < 4) {
+          const isHoriz = dx !== 0;
+          const prefersHoriz = li % 2 === 0; // Top favors H, Bottom/In1 favors V
+          if (isHoriz !== prefersHoriz) layerBias = step * 0.05;
+        }
+        const botPenalty = useAesthetics && protectBottom && signalLayerIds[li] === 2 ? moveCost * 0.06 : 0;
+        const congCost = other > 0 ? (1 + historyCost[nIdx]) * (1 + presentPenalty * other) * step * 3 : 0;
+        const candG = curG + moveCost + bendCost + jogPenalty + layerBias + botPenalty + congCost;
         if (stamp[nIdx] !== tick || candG < gScore[nIdx]) {
           stamp[nIdx] = tick;
           gScore[nIdx] = candG;
@@ -803,7 +821,12 @@ export function solveRouting(model, opts = {}) {
         applyRouteStamp(prev, nid, -1);
         taskRoutes.delete(task.taskId);
       }
-      const res = routeTask(task, presentPenalty, allowCong);
+      const useAesth = pass <= Math.max(1, maxPasses - 2);
+      let res = routeTask(task, presentPenalty, allowCong, useAesth);
+      if (!res && useAesth) {
+        // P0 routability > P7 aesthetics: relax layer/bottom bias if a task cannot route
+        res = routeTask(task, presentPenalty, allowCong, false);
+      }
       if (res) {
         taskRoutes.set(task.taskId, res);
         applyRouteStamp(res, nid, 1);
@@ -814,13 +837,42 @@ export function solveRouting(model, opts = {}) {
     for (const [idx, m] of netCellCounts.entries()) {
       if (m.size > 1) {
         conflictsInPass += 1;
-        historyCost[idx] += 2.0;
+        historyCost[idx] += 5.0;
       }
     }
     if (conflictsInPass === 0 && taskRoutes.size === targetTasks.length) break;
   }
 
-  // Final strict safety sweep: drop any net that still shares a cell with another net (never emit shorts)
+  // Final strict safety sweep: if any net pair still shares a cell, greedily drop only the
+  // most-conflicting net until zero conflicts remain (and retry cleanly once without bias).
+  while (true) {
+    const counts = new Map();
+    for (const m of netCellCounts.values()) {
+      if (m.size <= 1) continue;
+      for (const nid of m.keys()) counts.set(nid, (counts.get(nid) || 0) + 1);
+    }
+    if (counts.size === 0) break;
+    const worstNid = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    for (const task of targetTasks) {
+      if (getNetId(task.net) === worstNid) {
+        const prev = taskRoutes.get(task.taskId);
+        if (prev) {
+          applyRouteStamp(prev, worstNid, -1);
+          taskRoutes.delete(task.taskId);
+        }
+      }
+    }
+  }
+  // Retry any currently-unrouted task strictly collision-free (no aesthetic bias)
+  for (const task of targetTasks) {
+    if (taskRoutes.has(task.taskId)) continue;
+    const nid = getNetId(task.net);
+    const res = routeTask(task, 0, false, false);
+    if (res) {
+      taskRoutes.set(task.taskId, res);
+      applyRouteStamp(res, nid, 1);
+    }
+  }
   const conflictedNets = new Set();
   for (const m of netCellCounts.values()) {
     if (m.size > 1) {
@@ -857,9 +909,30 @@ export function solveRouting(model, opts = {}) {
       return { li, x: toWx(gx), y: toWy(gy) };
     };
     const first = decode(route.cells[0]);
-    if (Math.hypot(task.from.x - first.x, task.from.y - first.y) > 0.1) {
-      rawSegs.push({ Layer: first.li, X1: task.from.x, Y1: task.from.y, X2: first.x, Y2: first.y });
-    }
+    const pushOrthStub = (li, pad, gxPt, padFirst) => {
+      const dx = Math.abs(gxPt.x - pad.x);
+      const dy = Math.abs(gxPt.y - pad.y);
+      if (dx <= 0.1 && dy <= 0.1) return;
+      // Exit rectangular SMD pads straight along their longer axis instead of diagonally
+      const isRectSmd = !pad.isThroughHole && (pad.shapeType === 'RECT' || pad.shapeType === 'ROUNDRECT');
+      if (isRectSmd && dx > 0.5 && dy > 0.5) {
+        const horizPad = (pad.angle === 90 || pad.angle === 270) ? pad.height >= pad.width : pad.width >= pad.height;
+        const midX = horizPad ? gxPt.x : pad.x;
+        const midY = horizPad ? pad.y : gxPt.y;
+        if (padFirst) {
+          rawSegs.push({ Layer: li, X1: pad.x, Y1: pad.y, X2: midX, Y2: midY });
+          rawSegs.push({ Layer: li, X1: midX, Y1: midY, X2: gxPt.x, Y2: gxPt.y });
+        } else {
+          rawSegs.push({ Layer: li, X1: gxPt.x, Y1: gxPt.y, X2: midX, Y2: midY });
+          rawSegs.push({ Layer: li, X1: midX, Y1: midY, X2: pad.x, Y2: pad.y });
+        }
+      } else if (padFirst) {
+        rawSegs.push({ Layer: li, X1: pad.x, Y1: pad.y, X2: gxPt.x, Y2: gxPt.y });
+      } else {
+        rawSegs.push({ Layer: li, X1: gxPt.x, Y1: gxPt.y, X2: pad.x, Y2: pad.y });
+      }
+    };
+    pushOrthStub(first.li, task.from, first, true);
     for (let i = 1; i < route.cells.length; i += 1) {
       const a = decode(route.cells[i - 1]);
       const b = decode(route.cells[i]);
@@ -874,9 +947,7 @@ export function solveRouting(model, opts = {}) {
       }
     }
     const last = decode(route.cells[route.cells.length - 1]);
-    if (Math.hypot(task.to.x - last.x, task.to.y - last.y) > 0.1) {
-      rawSegs.push({ Layer: last.li, X1: last.x, Y1: last.y, X2: task.to.x, Y2: task.to.y });
-    }
+    pushOrthStub(last.li, task.to, last, false);
     entry.lines.push(...simplifySegments(rawSegs));
   }
 
@@ -923,7 +994,7 @@ export function solveRouting(model, opts = {}) {
     source: model.file,
     layerMap: layerMapStr,
     signalLayerIds,
-    parameters: { stepMil: step, widthSignal, widthPower, clearanceMil: clearance, viaDrillMil: viaDrill, viaOdMil: viaOd, viaCost, passesUsed, maxPasses, conservativeOval },
+    parameters: { stepMil: step, widthSignal, widthPower, clearanceMil: clearance, viaDrillMil: viaDrill, viaOdMil: viaOd, viaCost, passesUsed, maxPasses, conservativeOval, preferHv, protectBottom },
     grid: { nx, ny, numLayers, totalCells },
     summary: {
       targetNets: plan.length,
@@ -1170,7 +1241,7 @@ export function convertSesToPlan(sesPath, { layerNameToIndex = {} } = {}) {
 function parseArgs(argv) {
   const positional = [];
   const flags = {};
-  const boolFlags = new Set(['json', 'help', 'include-gnd', 'reroute-all', 'conservative-oval', 'strict']);
+  const boolFlags = new Set(['json', 'help', 'include-gnd', 'reroute-all', 'conservative-oval', 'strict', 'no-prefer-hv', 'no-protect-bottom']);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a.startsWith('--')) {
@@ -1208,6 +1279,8 @@ Solve options:
   --passes <N>            Max PathFinder rip-up-and-reroute passes (default 5)
   --max-states <N>        Max A* expansions per bridge (default 120000)
   --conservative-oval     Wrap oblong ELLIPSE pads in OVAL envelope instead of exact ellipse SDF
+  --no-prefer-hv          Disable gentle H/V orthogonal layer bias on multi-layer boards
+  --no-protect-bottom     Disable 2L Bottom-layer GND-plane protection cost multiplier
   --emit-invoke <file.js> Emit JLCEDA Pro 4.1 JS writer fallback
   --report <file.json>    Write solver report JSON (default: <out>.report.json)`);
 }
@@ -1247,6 +1320,8 @@ if (isMain) {
         passes: flags.passes ? Number(flags.passes) : undefined,
         maxStates: flags['max-states'] ? Number(flags['max-states']) : undefined,
         conservativeOval: Boolean(flags['conservative-oval']),
+        preferHv: !flags['no-prefer-hv'],
+        protectBottom: !flags['no-protect-bottom'],
       });
       const absOut = path.resolve(flags.out);
       fs.mkdirSync(path.dirname(absOut), { recursive: true });

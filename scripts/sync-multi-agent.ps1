@@ -86,4 +86,16 @@ $claudeAuditorPath = Join-Path $claudeAgentsDir 'pcb-auditor.md'
 [System.IO.File]::WriteAllText($claudeAuditorPath, $claudeAuditor, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "  OK  pcb-auditor -> $claudeAuditorPath"
 
+# Sync pcb-master to Claude Code with Claude-compatible specialist frontmatter
+$srcMaster = Join-Path $pluginRoot 'agents\pcb-master.md'
+if (Test-Path $srcMaster) {
+  $masterRaw = Get-Content -Path $srcMaster -Raw -Encoding UTF8
+  $claudeMaster = $masterRaw -replace '(?m)^subagent:\s*true\r?\n', ''
+  $claudeMaster = $claudeMaster -replace '(?m)^mainAgent:\s*false\r?\n', ''
+  $claudeMaster = $claudeMaster -replace '(?m)^tools:\s*\[read_file,\s*write_file,\s*edit_file,\s*run_command\]', 'tools: Read, Write, Edit, Bash'
+  $claudeMasterPath = Join-Path $claudeAgentsDir 'pcb-master.md'
+  [System.IO.File]::WriteAllText($claudeMasterPath, $claudeMaster, (New-Object System.Text.UTF8Encoding($false)))
+  Write-Host "  OK  pcb-master -> $claudeMasterPath"
+}
+
 Write-Host "`nSync complete: $($skillDirs.Count) skill(s), $totalFilesVerified file(s) SHA-256 verified."

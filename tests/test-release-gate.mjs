@@ -52,8 +52,89 @@ try {
   assert.equal(vOk.staged, true);
   assert.equal(vOk.manifest.watermarked, false);
   assert.equal(vOk.manifest.openDeferred.length, 1);
+  assert.equal(vOk.manifest.pcbMode, 'standard');
+  assert.equal(vOk.manifest.craftSummary, null);
+  assert.ok(
+    vOk.gate.warnings.some((w) => w.includes('PCB Master craft-score not attached')),
+    'standard mode without craft should emit reminder warning',
+  );
   assert.ok(fs.existsSync(path.join(outDir, 'verified', 'gerber.zip')));
   assert.ok(fs.existsSync(path.join(outDir, 'verified', 'release-manifest.json')));
+
+  // 4. Master mode without craft warns softly; strictCraft blocks when omitted
+  const vMasterMissing = stageRelease({
+    tier: 'verified',
+    outDir: path.join(tmp, 'rel-master-missing'),
+    audit: { counts: { blocker: 0, warning: 0 } },
+    ir: { meta: { name: 'demo', pcbMode: 'master' }, deferred: [], powerTree: { rails: [] } },
+    artifacts: [artOk],
+  });
+  assert.equal(vMasterMissing.staged, true);
+  assert.ok(vMasterMissing.gate.warnings.some((w) => w.includes('PCB mode is "master"')));
+
+  const vStrictMissing = stageRelease({
+    tier: 'verified',
+    outDir: path.join(tmp, 'rel-strict-missing'),
+    audit: { counts: { blocker: 0, warning: 0 } },
+    strictCraft: true,
+    artifacts: [artOk],
+  });
+  assert.equal(vStrictMissing.staged, false);
+  assert.ok(vStrictMissing.gate.failures.some((f) => f.includes('--strict-craft')));
+
+  // 5. Low craft score warns softly by default, blocks under strictCraft
+  const lowCraft = { profile: 'balanced', score: 70, rawGrade: 'C', effectiveGrade: 'C', blocked: false };
+  const vLowSoft = stageRelease({
+    tier: 'verified',
+    outDir: path.join(tmp, 'rel-low-soft'),
+    audit: { counts: { blocker: 0, warning: 0 } },
+    craft: lowCraft,
+    artifacts: [artOk],
+  });
+  assert.equal(vLowSoft.staged, true);
+  assert.ok(vLowSoft.gate.warnings.some((w) => w.includes('70/100')));
+  assert.equal(vLowSoft.manifest.craftSummary.score, 70);
+
+  const vLowStrict = stageRelease({
+    tier: 'verified',
+    outDir: path.join(tmp, 'rel-low-strict'),
+    audit: { counts: { blocker: 0, warning: 0 } },
+    craft: lowCraft,
+    strictCraft: true,
+    artifacts: [artOk],
+  });
+  assert.equal(vLowStrict.staged, false);
+  assert.ok(vLowStrict.gate.failures.some((f) => f.includes('70/100')));
+
+  // 6. Craft hard blocker blocks verified even with high score
+  const vCraftBlocked = stageRelease({
+    tier: 'verified',
+    outDir: path.join(tmp, 'rel-craft-blocked'),
+    audit: { counts: { blocker: 0, warning: 0 } },
+    craft: { profile: 'hand-solder', score: 95, rawGrade: 'S', effectiveGrade: 'F (BLOCKED)', blocked: true, blocking: [{ id: 'x' }, { id: 'y' }] },
+    artifacts: [artOk],
+  });
+  assert.equal(vCraftBlocked.staged, false);
+  assert.ok(vCraftBlocked.gate.failures.some((f) => f.includes('2 hard blocker(s)')));
+
+  // 7. High craft score passes cleanly with craftSummary and no craft warning
+  const vCraftHigh = stageRelease({
+    tier: 'verified',
+    outDir: path.join(tmp, 'rel-craft-high'),
+    audit: { counts: { blocker: 0, warning: 0 } },
+    craft: { profile: 'hand-solder', score: 92, rawGrade: 'A', effectiveGrade: 'A', blocked: false },
+    artifacts: [artOk],
+  });
+  assert.equal(vCraftHigh.staged, true);
+  assert.equal(vCraftHigh.manifest.pcbMode, 'master');
+  assert.deepEqual(vCraftHigh.manifest.craftSummary, {
+    profile: 'hand-solder',
+    score: 92,
+    rawGrade: 'A',
+    effectiveGrade: 'A',
+    blocked: false,
+  });
+  assert.ok(!vCraftHigh.gate.warnings.some((w) => /craft/i.test(w)));
 
   console.log('ALL_RELEASE_GATE_TESTS_PASSED');
 } finally {

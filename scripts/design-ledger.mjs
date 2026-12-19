@@ -6,7 +6,7 @@
  * Operates on a portable `design-ir.json` (zero external dependencies).
  *
  * Commands:
- *   init <dir> [--name <n>] [--quality balanced|quality] [--draw-mode hybrid|manual]
+ *   init <dir> [--name <n>] [--quality balanced|quality] [--draw-mode hybrid|manual] [--pcb-mode standard|master] [--craft-profile balanced|hand-solder|smt-compact|exam]
  *   validate <design-ir.json> [--json] [--strict]
  *   power-tree <design-ir.json> [--json]
  *   kpi <design-ir.json> [--qty <N>] [--json]
@@ -28,6 +28,8 @@ export const VALID_STAGE_STATUSES = new Set(['pending', 'in_progress', 'draft', 
 export const VALID_PROVENANCE = new Set(['user', 'derived', 'datasheet', 'agent_proposed', 'assumed']);
 export const VALID_MODULE_KINDS = new Set(['boardIntegrated', 'offboard', 'boardMating']);
 export const VALID_CONVERTER_TYPES = new Set(['buck', 'boost', 'buck-boost', 'ldo', 'direct', 'batt', 'usb', 'external']);
+export const VALID_PCB_MODES = new Set(['standard', 'master']);
+export const VALID_CRAFT_PROFILES = new Set(['balanced', 'hand-solder', 'smt-compact', 'exam']);
 
 function stableStringify(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -45,7 +47,13 @@ function round(n, digits = 3) {
   return Math.round(n * f) / f;
 }
 
-export function createSkeletonIr({ name = 'my-board', qualityTier = 'balanced', drawMode = 'hybrid' } = {}) {
+export function createSkeletonIr({
+  name = 'my-board',
+  qualityTier = 'balanced',
+  drawMode = 'hybrid',
+  pcbMode = null,
+  craftProfile = 'balanced',
+} = {}) {
   return {
     schemaVersion: 1,
     meta: {
@@ -55,6 +63,8 @@ export function createSkeletonIr({ name = 'my-board', qualityTier = 'balanced', 
       ambientTempC: [0, 50],
       qualityTier,
       drawMode,
+      pcbMode, // 'standard' | 'master' | null (must ask user & proactively inform)
+      craftProfile, // 'balanced' | 'hand-solder' | 'smt-compact' | 'exam'
       lifecycle: 'new', // new | bringup | revision | production
       frozenConstraints: {
         footprints: false,
@@ -485,6 +495,22 @@ export function validateIr(ir) {
   if (ir.meta?.drawMode && !['hybrid', 'manual'].includes(ir.meta.drawMode)) {
     errors.push(`Invalid meta.drawMode "${ir.meta.drawMode}"`);
   }
+  if (ir.meta?.pcbMode !== undefined && ir.meta?.pcbMode !== null && ir.meta?.pcbMode !== '') {
+    if (!VALID_PCB_MODES.has(ir.meta.pcbMode)) {
+      errors.push(`Invalid meta.pcbMode "${ir.meta.pcbMode}" (expected "standard" or "master")`);
+    }
+  } else {
+    warnings.push(
+      'meta.pcbMode is not set — proactively inform the user about PCB modes: standard (fast to DRC 0) vs master (6-dim craft/solderability/aesthetics score + 4 profiles) and ask them to choose.',
+    );
+  }
+  if (ir.meta?.craftProfile !== undefined && ir.meta?.craftProfile !== null && ir.meta?.craftProfile !== '') {
+    if (!VALID_CRAFT_PROFILES.has(ir.meta.craftProfile)) {
+      errors.push(
+        `Invalid meta.craftProfile "${ir.meta.craftProfile}" (expected one of: ${[...VALID_CRAFT_PROFILES].join(', ')})`,
+      );
+    }
+  }
 
   const modIds = new Set();
   const refBases = new Map();
@@ -672,7 +698,7 @@ if (isMain) {
     const cmd = positional[0];
     if (!cmd || flags.help) {
       console.log(`Usage:
-  node scripts/design-ledger.mjs init <dir> [--name <n>] [--quality balanced|quality] [--draw-mode hybrid|manual]
+  node scripts/design-ledger.mjs init <dir> [--name <n>] [--quality balanced|quality] [--draw-mode hybrid|manual] [--pcb-mode standard|master] [--craft-profile balanced|hand-solder|smt-compact|exam]
   node scripts/design-ledger.mjs validate <design-ir.json> [--json] [--strict]
   node scripts/design-ledger.mjs power-tree <design-ir.json> [--json]
   node scripts/design-ledger.mjs kpi <design-ir.json> [--qty <N>] [--json]
@@ -689,10 +715,27 @@ if (isMain) {
       fs.mkdirSync(dir, { recursive: true });
       const out = path.join(dir, 'design-ir.json');
       if (fs.existsSync(out)) throw new Error(`Already exists: ${out}`);
-      const ir = createSkeletonIr({ name: flags.name || path.basename(dir), qualityTier: flags.quality || 'balanced', drawMode: flags['draw-mode'] || 'hybrid' });
+      const pcbMode = flags['pcb-mode'] || null;
+      const craftProfile = flags['craft-profile'] || 'balanced';
+      if (pcbMode && !VALID_PCB_MODES.has(pcbMode)) {
+        throw new Error(`Invalid --pcb-mode "${pcbMode}" (expected "standard" or "master")`);
+      }
+      if (!VALID_CRAFT_PROFILES.has(craftProfile)) {
+        throw new Error(`Invalid --craft-profile "${craftProfile}" (expected one of: ${[...VALID_CRAFT_PROFILES].join(', ')})`);
+      }
+      const ir = createSkeletonIr({
+        name: flags.name || path.basename(dir),
+        qualityTier: flags.quality || 'balanced',
+        drawMode: flags['draw-mode'] || 'hybrid',
+        pcbMode,
+        craftProfile,
+      });
       syncWorkflowHashes(ir);
       saveIr(out, ir);
       console.log(`Initialized ${out}`);
+      if (!pcbMode) {
+        console.log('  [WARN] meta.pcbMode is unset — ask the user to choose standard (fast to DRC 0) vs master (6-dim craft/solderability/aesthetics score + 4 profiles).');
+      }
     } else if (cmd === 'validate') {
       const { ir } = loadIr(positional[1]);
       const res = validateIr(ir);

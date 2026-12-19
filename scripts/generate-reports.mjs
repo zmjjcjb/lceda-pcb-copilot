@@ -99,7 +99,7 @@ function buildMermaidDiagram(ir) {
   return lines.join('\n');
 }
 
-export function generateReports(ir, { outDir, audit = null, simLogs = [], epro2Verify = null, trials = null, boardQty = 1 } = {}) {
+export function generateReports(ir, { outDir, audit = null, simLogs = [], epro2Verify = null, trials = null, craft = null, boardQty = 1 } = {}) {
   const pt = evaluatePowerTree(ir);
   const kpi = computeKpis(ir, { boardQty });
   const now = new Date().toISOString();
@@ -309,6 +309,22 @@ export function generateReports(ir, { outDir, audit = null, simLogs = [], epro2V
     const trialsSection = trials?.rounds?.length > 0
       ? ['## PCB 试布与优化对比', '', ...formatTrialsMarkdown(trials).split('\n').slice(2), '']
       : [];
+    const craftSection = craft
+      ? [
+          `## PCB 大师工艺评分（\`${craft.profile}\`）`,
+          '',
+          `- **综合得分**: **${craft.score} / 100** · **等级**: **${craft.effectiveGrade}**${craft.blocked ? `（硬阻断 ${craft.blockingCount} 项）` : ''}`,
+          `- **总评**: ${escCell(craft.verdict)}`,
+          '',
+          '| 维度 | 权重 | 得分 | 等级 | 扣分项 |',
+          '|---|---|---|---|---|',
+          ...Object.entries(craft.dimensions || {}).map(([k, v]) => `| \`${k}\` | ${Math.round((v.weight || 0) * 100)}% | **${v.score}** | ${v.grade} | ${(v.deductions || []).length} |`),
+          '',
+          ...(craft.topFixes?.length > 0
+            ? ['**优先改进项（Top 5）**：', ...craft.topFixes.slice(0, 5).map((f) => `- \`[${f.rule}]\` (-${f.points}): ${escCell(f.message)}`), '']
+            : []),
+        ]
+      : [];
 
     const content = [
       `# 设计报告 · ${ir.meta?.name || 'Unnamed'} (${ir.meta?.version || 'V1.0'})`,
@@ -341,6 +357,7 @@ export function generateReports(ir, { outDir, audit = null, simLogs = [], epro2V
       ...(stageRows.length > 0 ? stageRows : ['| _无_ | | |']),
       '',
       ...pcbSection,
+      ...craftSection,
       ...trialsSection,
       '## 配套交付文档',
       '',
@@ -391,6 +408,7 @@ Options:
   --sim-dir <simDir>             Extract .meas metrics & errors from SPICE logs
   --epro2-verify <verify.json>   Inject archive verification summary
   --trials <trials.json>         Inject PCB optimization trial ledger table
+  --craft <craft-score.json>     Inject 6-dimension PCB Master craft score table
   --qty <N>                      Board quantity for total BOM cost (default 1)
   --json                         Print JSON summary`);
       process.exit(0);
@@ -399,9 +417,10 @@ Options:
     const audit = flags.audit && fs.existsSync(flags.audit) ? JSON.parse(fs.readFileSync(flags.audit, 'utf8')) : null;
     const epro2Verify = flags['epro2-verify'] && fs.existsSync(flags['epro2-verify']) ? JSON.parse(fs.readFileSync(flags['epro2-verify'], 'utf8')) : null;
     const trials = flags.trials && fs.existsSync(flags.trials) ? JSON.parse(fs.readFileSync(flags.trials, 'utf8')) : null;
+    const craft = flags.craft && fs.existsSync(flags.craft) ? JSON.parse(fs.readFileSync(flags.craft, 'utf8')) : null;
     const simLogs = flags['sim-dir'] ? scanSimLogs(path.resolve(flags['sim-dir'])) : [];
     const outDir = flags['out-dir'] || path.join(path.dirname(path.resolve(positional[0])), 'docs');
-    const res = generateReports(ir, { outDir, audit, simLogs, epro2Verify, trials, boardQty: Number(flags.qty || 1) });
+    const res = generateReports(ir, { outDir, audit, simLogs, epro2Verify, trials, craft, boardQty: Number(flags.qty || 1) });
     if (flags.json) console.log(JSON.stringify(res, null, 2));
     else console.log(`Generated 4 deterministic reports -> ${res.outDir} (blockers=${res.blockers})`);
   } catch (err) {

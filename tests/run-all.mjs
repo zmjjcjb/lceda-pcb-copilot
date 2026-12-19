@@ -20,6 +20,7 @@ const suite = [
   'test-pcb-trials.mjs',
   'test-pcb-render-svg.mjs',
   'test-pcb-plan.mjs',
+  'test-pcb-craft-score.mjs',
 ];
 
 let failed = 0;

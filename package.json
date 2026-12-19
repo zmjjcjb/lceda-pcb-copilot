@@ -1,6 +1,6 @@
 {
   "name": "lceda-pcb-copilot",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "type": "module",
   "description": "Six-stage interactive AI PCB design plugin, MCP bridges, deterministic eprj3 auditor, offline ELLIPSE-native PCB router, trial ledger, and modular skills for JLCEDA Pro (EasyEDA Pro).",
@@ -23,7 +23,8 @@
     "test:pcb-route": "node tests/test-pcb-route.mjs",
     "test:pcb-trials": "node tests/test-pcb-trials.mjs",
     "test:pcb-render-svg": "node tests/test-pcb-render-svg.mjs",
-    "test:pcb-plan": "node tests/test-pcb-plan.mjs"
+    "test:pcb-plan": "node tests/test-pcb-plan.mjs",
+    "test:pcb-craft-score": "node tests/test-pcb-craft-score.mjs"
   },
   "license": "MIT"
 }

@@ -98,4 +98,31 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// 6. PCB dual-mode & craftProfile validation + unset reminder warning
+const mUnset = createSkeletonIr({ name: 'mode-unset' });
+assert.equal(mUnset.meta.pcbMode, null);
+assert.equal(mUnset.meta.craftProfile, 'balanced');
+const vUnset = validateIr(mUnset);
+assert.equal(vUnset.ok, true);
+assert.ok(vUnset.warnings.some((w) => w.includes('meta.pcbMode is not set')), 'unset pcbMode should emit reminder warning');
+assert.ok(v.warnings.some((w) => w.includes('meta.pcbMode is not set')), 'legacy IR without pcbMode should emit reminder warning');
+
+for (const [pcbMode, craftProfile] of [
+  ['standard', 'balanced'],
+  ['standard', 'hand-solder'],
+  ['master', 'smt-compact'],
+  ['master', 'exam'],
+]) {
+  const mOk = createSkeletonIr({ name: `mode-${pcbMode}`, pcbMode, craftProfile });
+  const vOk = validateIr(mOk);
+  assert.equal(vOk.ok, true, JSON.stringify(vOk.errors));
+  assert.ok(!vOk.warnings.some((w) => w.includes('meta.pcbMode is not set')));
+}
+
+const mBad = createSkeletonIr({ name: 'mode-bad', pcbMode: 'turbo', craftProfile: 'ultra' });
+const vBad = validateIr(mBad);
+assert.equal(vBad.ok, false);
+assert.ok(vBad.errors.some((e) => e.includes('Invalid meta.pcbMode')));
+assert.ok(vBad.errors.some((e) => e.includes('Invalid meta.craftProfile')));
+
 console.log('ALL_DESIGN_LEDGER_TESTS_PASSED');
