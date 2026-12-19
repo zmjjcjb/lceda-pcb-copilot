@@ -333,11 +333,13 @@ export function renderEsch2ToSvg(esch2Path, { watermark = '', highlights = [], p
     if (r.head.type !== 'ATTR') continue;
     const a = r.body;
     if (a.parentId === frameId) continue;
-    const show = a.valueVisible === true || a.key === 'Global Net Name';
-    if (!show || !String(a.value || '').trim()) continue;
+    const valStr = String(a.value || '').trim();
+    const isImplicitGndFlag = a.key === 'Global Net Name' && a.valueVisible !== true && /^(GND|AGND|DGND|PGND|VSS)$/i.test(valStr);
+    const show = a.valueVisible === true || (a.key === 'Global Net Name' && a.valueVisible !== false && !isImplicitGndFlag);
+    if (!show || !valStr) continue;
     if (a.x === null || a.x === undefined || a.y === null || a.y === undefined) continue;
     const { anchor, baseline } = alignToSvg(a.align || (a.key === 'NET' ? 'CENTER_BOTTOM' : 'LEFT_BOTTOM'));
-    const color = a.color || (a.key === 'NET' ? '#1D4ED8' : a.key === 'Global Net Name' ? '#991B1B' : '#1E3A5F');
+    const color = a.color || (a.key === 'NET' || a.key === '_NETLABEL_' ? '#1D4ED8' : a.key === 'Global Net Name' ? '#991B1B' : '#1E3A5F');
     const sz = a.fontSize || 8.5;
     const weight = a.fontWeight ? ' font-weight="bold"' : '';
     const style = a.italic ? ' font-style="italic"' : '';
@@ -385,21 +387,23 @@ export function compileSystemDiagram(ir, { sheetSize = 'A4', watermark = '' } = 
   const availW = W - 80;
   const maxPerRow = Math.max(1, Math.min(4, Math.ceil(boardMods.length / (boardMods.length > 4 ? 2 : 1))));
   const rowCount = Math.max(1, Math.ceil(boardMods.length / maxPerRow));
-  const rowGap = 60;
+  const rowGap = 78;
   const boxH = Math.min(165, Math.floor((topY - bottomSafeY - (rowCount - 1) * rowGap) / rowCount));
 
+  const rowMeta = new Map();
   boardMods.forEach((m, idx) => {
     const r = Math.floor(idx / maxPerRow);
     const inRow = Math.min(maxPerRow, boardMods.length - r * maxPerRow);
     const c = idx % maxPerRow;
-    const colGap = 40;
-    const boxW = Math.min(250, Math.floor((availW - (inRow - 1) * colGap) / inRow));
+    const colGap = inRow >= 4 ? 78 : inRow === 3 ? 108 : 130;
+    const boxW = Math.min(inRow >= 4 ? 212 : 246, Math.floor((availW - (inRow - 1) * colGap) / inRow));
     const totalRowW = inRow * boxW + (inRow - 1) * colGap;
     const startX = Math.round((W - totalRowW) / 2);
     const x0 = startX + c * (boxW + colGap);
     const y1 = topY - r * (boxH + rowGap);
     const y0 = y1 - boxH;
-    nodes.set(m.id, { mod: m, x0, y0, x1: x0 + boxW, y1, cx: r2(x0 + boxW / 2), cy: r2(y0 + boxH / 2), offboard: false });
+    nodes.set(m.id, { mod: m, x0, y0, x1: x0 + boxW, y1, cx: r2(x0 + boxW / 2), cy: r2(y0 + boxH / 2), row: r, col: c, offboard: false });
+    rowMeta.set(r, { y0, y1, count: inRow });
   });
 
   // Layout off-board modules cleanly in bottom-left area (left of title block)
@@ -434,71 +438,204 @@ export function compileSystemDiagram(ir, { sheetSize = 'A4', watermark = '' } = 
     `<text data-native-id="systemdiagram_title" x="${r2(W / 2)}" y="${sy(H - 36)}" font-family="${font}" font-size="18" font-weight="bold" fill="#1E293B" text-anchor="middle" dominant-baseline="central">${escXml(ir.meta?.name || 'System')} · 系统框图</text>`,
   ];
 
-  // Orthogonal connections between module centers
-  svg.push('<g data-native-id="layer:connections" fill="none" stroke="#334155" stroke-width="1.2">');
-  const edaEdges = [];
+  // Orthogonal connections between module nodes (pair-grouped, obstacle-aware, crisp pill labels)
+  const estTextW = (s, fs = 7.4) => {
+    let sum = 0;
+    for (const ch of String(s || '')) sum += ch.charCodeAt(0) > 255 ? fs * 1.02 : fs * 0.57;
+    return sum;
+  };
+  const wrapLabel = (raw, maxW, fs = 7.4) => {
+    const text = String(raw || '').trim();
+    if (!text) return [];
+    if (estTextW(text, fs) <= maxW) return [text];
+    const tokens = text.split(/\s*(?:\/|·)\s*/).filter(Boolean);
+    if (tokens.length <= 1) return [text];
+    const linesOut = [];
+    let cur = tokens[0];
+    for (let i = 1; i < tokens.length; i += 1) {
+      const cand = `${cur} / ${tokens[i]}`;
+      if (estTextW(cand, fs) <= maxW) cur = cand;
+      else {
+        linesOut.push(cur);
+        cur = tokens[i];
+      }
+    }
+    linesOut.push(cur);
+    return linesOut;
+  };
+
+  const resolvedEdges = [];
+  const pairGroups = new Map();
   connections.forEach((conn, idx) => {
     const srcId = String(conn.from || '').split('.')[0];
     const dstId = String(conn.to || '').split('.')[0];
     const a = nodes.get(srcId);
     const b = nodes.get(dstId);
     if (!a || !b || a === b) return;
-    const sameRow = Math.abs(a.cy - b.cy) < 20;
-    const offset = ((idx % 3) - 1) * 18;
+    const key = [srcId, dstId].sort().join('::');
+    if (!pairGroups.has(key)) pairGroups.set(key, []);
+    pairGroups.get(key).push(resolvedEdges.length);
+    resolvedEdges.push({ conn, idx, a, b, key });
+  });
+
+  const allNodes = [...nodes.values()];
+  const bypassCountByRow = new Map();
+  let crossLaneIdx = 0;
+
+  svg.push('<g data-native-id="layer:connections" fill="none" stroke="#334155" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">');
+  const edaEdges = [];
+  const labelItems = [];
+  const labelFs = 7.2;
+  const labelLineH = 9.2;
+
+  resolvedEdges.forEach((item, rIdx) => {
+    const { conn, idx, a, b, key } = item;
+    const group = pairGroups.get(key);
+    const posInGroup = group.indexOf(rIdx);
+    const centered = posInGroup - (group.length - 1) / 2;
+    const sameRow = !a.offboard && !b.offboard && a.row === b.row;
+    const label = conn.voltageV ? `${conn.signal} · ${conn.voltageV}V` : conn.signal || '';
+
     let pts;
     let lx;
     let ly;
+    let maxLabelW = 140;
+
     if (sameRow) {
       const left = a.cx < b.cx ? a : b;
       const right = a.cx < b.cx ? b : a;
-      const y = r2(left.cy + offset);
-      pts = [[left.x1, y], [right.x0, y]];
-      lx = r2((left.x1 + right.x0) / 2);
-      ly = r2(y + 6);
+      const hasBetween = allNodes.some((n) => !n.offboard && n.row === left.row && n.col > left.col && n.col < right.col);
+      const gap = right.x0 - left.x1;
+      const rawLines = wrapLabel(label, Math.max(36, gap - 14), labelFs);
+      const widest = rawLines.length ? Math.max(...rawLines.map((l) => estTextW(l, labelFs))) : 0;
+      const fitsInGap = !hasBetween && gap >= widest + 16 && group.length <= 4;
+
+      if (fitsInGap) {
+        const usableH = Math.max(40, Math.min(left.y1 - left.y0, right.y1 - right.y0) - 56);
+        const stepY = group.length > 1 ? Math.min(36, usableH / (group.length - 1)) : 0;
+        const y = r2(left.cy + centered * stepY);
+        pts = [[left.x1, y], [right.x0, y]];
+        lx = r2((left.x1 + right.x0) / 2);
+        ly = y;
+        maxLabelW = gap - 14;
+      } else {
+        // Route cleanly below (or above for bottom row) without cutting across boxes or clipping labels
+        const rowB = bypassCountByRow.get(left.row) || 0;
+        bypassCountByRow.set(left.row, rowB + 1);
+        const laneY = r2(left.y0 - 20 - rowB * 18);
+        const x1 = r2(left.cx + centered * 16);
+        const x2 = r2(right.cx + centered * 16);
+        pts = [[x1, left.y0], [x1, laneY], [x2, laneY], [x2, right.y0]];
+        lx = r2((x1 + x2) / 2);
+        ly = laneY;
+        maxLabelW = Math.max(80, Math.abs(x2 - x1) - 16);
+      }
     } else {
       const upper = a.cy > b.cy ? a : b;
       const lower = a.cy > b.cy ? b : a;
-      const xStart = r2(upper.cx + offset);
-      const xEnd = r2(lower.cx + offset);
-      const midY = r2((upper.y0 + lower.y1) / 2 + offset * 0.4);
+      const xOffset = centered * 22;
+      const xStart = r2(Math.max(upper.x0 + 18, Math.min(upper.x1 - 18, upper.cx + xOffset)));
+      const xEnd = r2(Math.max(lower.x0 + 18, Math.min(lower.x1 - 18, lower.cx + xOffset)));
+      const bandMid = (upper.y0 + lower.y1) / 2;
+      const laneShift = ((crossLaneIdx % 3) - 1) * 14 + centered * 12;
+      crossLaneIdx += 1;
+      const midY = r2(Math.max(lower.y1 + 16, Math.min(upper.y0 - 16, bandMid + laneShift)));
       pts = [[xStart, upper.y0], [xStart, midY], [xEnd, midY], [xEnd, lower.y1]];
-      lx = r2((xStart + xEnd) / 2);
-      ly = r2(midY + 6);
+      lx = r2(Math.abs(xEnd - xStart) >= 70 ? (xStart + xEnd) / 2 : xStart + 42);
+      ly = midY;
+      maxLabelW = Math.max(88, Math.abs(xEnd - xStart) - 14);
     }
-    const label = conn.voltageV ? `${conn.signal} · ${conn.voltageV}V` : conn.signal || '';
+
     svg.push(`<polyline data-native-id="systemdiagram_conn_${idx}" points="${pts.map(([x, y]) => `${x},${sy(y)}`).join(' ')}"/>`);
     if (label) {
-      svg.push(`<text x="${lx}" y="${sy(ly)}" font-family="${font}" font-size="8" fill="#1E3A5F" stroke="none" text-anchor="middle">${escXml(label)}</text>`);
+      const linesOut = wrapLabel(label, maxLabelW, labelFs);
+      const textW = Math.max(...linesOut.map((l) => estTextW(l, labelFs)));
+      const padX = 4.5;
+      const padY = 2.6;
+      const pillW = r2(textW + padX * 2);
+      const pillH = r2(linesOut.length * labelLineH + padY * 2);
+      // Clamp horizontally inside inner sheet margin
+      const clampedLx = r2(Math.max(20 + pillW / 2, Math.min(W - 20 - pillW / 2, lx)));
+      labelItems.push({ idx, lines: linesOut, lx: clampedLx, ly: r2(ly), pillW, pillH });
+      edaEdges.push({ pts, label: linesOut.join(' '), lx: clampedLx, ly: r2(ly + 6) });
+    } else {
+      edaEdges.push({ pts, label: '', lx, ly });
     }
-    edaEdges.push({ pts, label, lx, ly });
   });
   svg.push('</g>');
 
   // Module boxes
+  const wrapSummary = (raw, maxW, fs = 7.6, maxLines = 2) => {
+    const text = String(raw || '').trim();
+    if (!text) return [];
+    if (estTextW(text, fs) <= maxW) return [text];
+    const linesOut = [];
+    let cur = '';
+    for (const ch of text) {
+      if (estTextW(cur + ch, fs) <= maxW) {
+        cur += ch;
+      } else {
+        if (linesOut.length + 1 >= maxLines) {
+          while (cur.length > 1 && estTextW(`${cur}…`, fs) > maxW) cur = cur.slice(0, -1);
+          linesOut.push(`${cur.trimEnd()}…`);
+          cur = '';
+          break;
+        }
+        // Prefer breaking after a clean delimiter near end of cur
+        const splitIdx = Math.max(cur.lastIndexOf(' · '), cur.lastIndexOf(' + '), cur.lastIndexOf(' / '), cur.lastIndexOf('，'), cur.lastIndexOf(' '));
+        if (splitIdx >= Math.floor(cur.length * 0.45)) {
+          linesOut.push(cur.slice(0, splitIdx + 1).trimEnd());
+          cur = (cur.slice(splitIdx + 1) + ch).trimStart();
+        } else {
+          linesOut.push(cur.trimEnd());
+          cur = ch.trimStart();
+        }
+      }
+    }
+    if (cur.trim()) linesOut.push(cur.trim());
+    return linesOut.slice(0, maxLines);
+  };
+
   svg.push('<g data-native-id="layer:modules">');
   const edaNodes = [];
   for (const n of nodes.values()) {
     const m = n.mod;
     const isOff = n.offboard;
+    const boxW = n.x1 - n.x0;
     const stroke = isOff ? '#64748B' : m.status === 'confirmed' ? '#1E3A5F' : '#B45309';
     const fill = isOff ? '#F8FAFC' : '#FFFFFF';
     const dash = isOff ? ' stroke-dasharray="5 3"' : '';
-    svg.push(`<rect data-native-id="systemdiagram_node_${escXml(m.id)}" x="${n.x0}" y="${sy(n.y1)}" width="${r2(n.x1 - n.x0)}" height="${r2(n.y1 - n.y0)}" fill="${fill}" stroke="${stroke}" stroke-width="1.4"${dash}/>`);
-    svg.push(`<text x="${n.cx}" y="${sy(n.y1 - 20)}" font-family="${font}" font-size="11.5" font-weight="bold" fill="#0F172A" text-anchor="middle">${escXml(m.name || m.id)}</text>`);
+    svg.push(`<rect data-native-id="systemdiagram_node_${escXml(m.id)}" x="${n.x0}" y="${sy(n.y1)}" width="${r2(boxW)}" height="${r2(n.y1 - n.y0)}" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.4"${dash}/>`);
+    svg.push(`<text x="${n.cx}" y="${sy(n.y1 - 20)}" font-family="${font}" font-size="11" font-weight="bold" fill="#0F172A" text-anchor="middle">${escXml(m.name || m.id)}</text>`);
     const tag = isOff ? '板外模块' : `详图 P${m.pageNumber || 2} · ${m.id}`;
-    svg.push(`<text x="${n.cx}" y="${sy(n.y1 - 36)}" font-family="${font}" font-size="8.5" fill="#475569" text-anchor="middle">${escXml(tag)}</text>`);
-    if (m.summary) {
-      svg.push(`<text x="${n.cx}" y="${sy(n.y1 - 54)}" font-family="${font}" font-size="8" fill="#334155" text-anchor="middle">${escXml(m.summary.slice(0, 34))}</text>`);
-    }
+    svg.push(`<text x="${n.cx}" y="${sy(n.y1 - 36)}" font-family="${font}" font-size="8.2" fill="#475569" text-anchor="middle">${escXml(tag)}</text>`);
+    const summaryLines = m.summary ? wrapSummary(m.summary, Math.max(80, boxW - 18), 7.6, 2) : [];
+    summaryLines.forEach((sl, si) => {
+      svg.push(`<text x="${n.cx}" y="${sy(n.y1 - 52 - si * 11)}" font-family="${font}" font-size="7.6" fill="#334155" text-anchor="middle">${escXml(sl)}</text>`);
+    });
+    const portsStartOffset = summaryLines.length > 1 ? 82 : 72;
     const ports = (m.ports || []).slice(0, 5);
     ports.forEach((pt, pi) => {
-      const py = n.y1 - 74 - pi * 14;
+      const py = n.y1 - portsStartOffset - pi * 13.5;
       if (py > n.y0 + 10) {
         const pTxt = `${pt.name}${pt.voltageV ? ` · ${pt.voltageV}V` : ''}`;
-        svg.push(`<text x="${n.cx}" y="${sy(py)}" font-family="${font}" font-size="7.5" fill="#64748B" text-anchor="middle">${escXml(pTxt)}</text>`);
+        svg.push(`<text x="${n.cx}" y="${sy(py)}" font-family="${font}" font-size="7.4" fill="#64748B" text-anchor="middle">${escXml(pTxt)}</text>`);
       }
     });
-    edaNodes.push({ x0: n.x0, y0: n.y0, x1: n.x1, y1: n.y1, offboard: isOff, title: m.name || m.id, tag, summary: (m.summary || '').slice(0, 34) });
+    edaNodes.push({ x0: n.x0, y0: n.y0, x1: n.x1, y1: n.y1, offboard: isOff, title: m.name || m.id, tag, summary: summaryLines.join(' ') });
+  }
+  svg.push('</g>');
+
+  // Connection pill labels drawn on top of edges/boxes with guaranteed padding
+  svg.push('<g data-native-id="layer:connection-labels">');
+  for (const lb of labelItems) {
+    const rx = r2(lb.lx - lb.pillW / 2);
+    const ry = r2(sy(lb.ly) - lb.pillH / 2);
+    svg.push(`<rect data-native-id="systemdiagram_label_bg_${lb.idx}" x="${rx}" y="${ry}" width="${lb.pillW}" height="${lb.pillH}" rx="3" fill="#FFFCF8" stroke="#CBD5E1" stroke-width="0.7"/>`);
+    const topTextY = sy(lb.ly) - ((lb.lines.length - 1) * labelLineH) / 2;
+    lb.lines.forEach((lineTxt, li) => {
+      svg.push(`<text x="${lb.lx}" y="${r2(topTextY + li * labelLineH)}" font-family="${font}" font-size="${labelFs}" fill="#1E3A5F" text-anchor="middle" dominant-baseline="central">${escXml(lineTxt)}</text>`);
+    });
   }
   svg.push('</g>');
 

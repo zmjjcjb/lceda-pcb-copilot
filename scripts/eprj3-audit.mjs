@@ -20,6 +20,13 @@ export function parseDocumentSections(filePath) {
   const raw = fs.readFileSync(filePath, 'utf8');
   const sections = [];
   let cur = null;
+  let curDeleted = new Set();
+  const flushSection = () => {
+    if (cur && curDeleted.size > 0) {
+      cur.records = cur.records.filter((r) => !curDeleted.has(r.head?.id));
+    }
+    curDeleted = new Set();
+  };
   const parseErrors = [];
   const lines = raw.split(/\r?\n/);
 
@@ -30,8 +37,15 @@ export function parseDocumentSections(filePath) {
     if (sep === -1) continue;
     try {
       const head = JSON.parse(line.slice(0, sep));
-      const body = JSON.parse(line.slice(sep + 2).replace(/\|+$/, ''));
+      const bodyRaw = line.slice(sep + 2).replace(/\|+$/, '');
+      if (!bodyRaw) {
+        // JLCEDA Pro V4.1 tombstone record (<head>|||) for a deleted primitive
+        if (cur && head.id) curDeleted.add(head.id);
+        continue;
+      }
+      const body = JSON.parse(bodyRaw);
       if (head.type === 'DOCHEAD') {
+        flushSection();
         cur = {
           docType: body.docType || 'UNKNOWN',
           uuid: body.uuid || '',
@@ -41,12 +55,14 @@ export function parseDocumentSections(filePath) {
         };
         sections.push(cur);
       } else if (cur) {
+        if (head.id) curDeleted.delete(head.id);
         cur.records.push({ line: i + 1, head, body });
       }
     } catch (err) {
       parseErrors.push({ file: path.basename(filePath), line: i + 1, error: err.message });
     }
   }
+  flushSection();
   return { sections, parseErrors };
 }
 
@@ -667,7 +683,11 @@ function auditSchematicFile(filePath, findings, opts) {
           if (a.x !== null && a.x !== undefined && a.y !== null && a.y !== undefined && String(a.value || '').trim()) {
             visibleLabels.push({
               owner: `${des || c.id}.${a.key}`,
-              value: String(a.value),
+              value: String(a.value).trim(),
+              kind: 'comp-attr',
+              parentId: c.id,
+              x: Number(a.x),
+              y: Number(a.y),
               box: estimateTextBox(Number(a.x), Number(a.y), a.value, a.fontSize || 9, a.align),
             });
           }
@@ -717,27 +737,137 @@ function auditSchematicFile(filePath, findings, opts) {
       }
     }
 
-    // Check visible Designator/Name label overlaps (conservative shrink to avoid false positives)
+    // Collect visible wire NET, standalone _NETLABEL_, Global Net Name, and free TEXT labels
+    const netLabelItems = [];
+    for (const r of page.records) {
+      if (r.head.type === 'ATTR') {
+        const a = r.body;
+        if (frame && a.parentId === frame.comp.id) continue;
+        const val = String(a.value || '').trim();
+        if (!val || a.x === null || a.x === undefined || a.y === null || a.y === undefined) continue;
+        if (a.key === 'NET' && a.valueVisible === true) {
+          const item = {
+            owner: `NET(${a.parentId || r.head.id})`,
+            value: val,
+            kind: 'wire-net',
+            parentId: a.parentId || null,
+            x: Number(a.x),
+            y: Number(a.y),
+            box: estimateTextBox(Number(a.x), Number(a.y), val, a.fontSize || 8.5, a.align || 'CENTER_BOTTOM'),
+          };
+          visibleLabels.push(item);
+          netLabelItems.push(item);
+        } else if (a.key === '_NETLABEL_' && a.valueVisible === true) {
+          const item = {
+            owner: `_NETLABEL_(${r.head.id})`,
+            value: val,
+            kind: 'netlabel',
+            parentId: a.parentId || null,
+            x: Number(a.x),
+            y: Number(a.y),
+            box: estimateTextBox(Number(a.x), Number(a.y), val, a.fontSize || 7.5, a.align || 'LEFT_BOTTOM'),
+          };
+          visibleLabels.push(item);
+          netLabelItems.push(item);
+        } else if (
+          a.key === 'Global Net Name' &&
+          (a.valueVisible === true || (a.valueVisible !== false && !isGroundNet(val)))
+        ) {
+          visibleLabels.push({
+            owner: `FLAG(${a.parentId || r.head.id})`,
+            value: val,
+            kind: 'power-flag',
+            parentId: a.parentId || null,
+            x: Number(a.x),
+            y: Number(a.y),
+            box: estimateTextBox(Number(a.x), Number(a.y), val, a.fontSize || 8.5, a.align || 'CENTER_BOTTOM'),
+          });
+        }
+      } else if (r.head.type === 'TEXT') {
+        const t = r.body;
+        const val = String(t.value || '').trim();
+        if (!val || t.x === null || t.x === undefined || t.y === null || t.y === undefined) continue;
+        visibleLabels.push({
+          owner: `TEXT(${r.head.id})`,
+          value: val,
+          kind: 'text',
+          parentId: null,
+          x: Number(t.x),
+          y: Number(t.y),
+          box: estimateTextBox(Number(t.x), Number(t.y), val, t.fontSize || 10, t.align || 'LEFT_TOP'),
+        });
+      }
+    }
+
+    // Detect duplicate/stacked net labels (_NETLABEL_ + wire NET or duplicate _NETLABEL_ at same spot)
+    const dupClusterVisited = new Set();
+    const dupNetIndexSet = new Set();
+    for (let i = 0; i < netLabelItems.length; i += 1) {
+      if (dupClusterVisited.has(i)) continue;
+      const a = netLabelItems[i];
+      const cluster = [i];
+      for (let j = i + 1; j < netLabelItems.length; j += 1) {
+        if (dupClusterVisited.has(j)) continue;
+        const b = netLabelItems[j];
+        if (a.value === b.value && Math.hypot(a.x - b.x, a.y - b.y) <= 12) {
+          cluster.push(j);
+        }
+      }
+      if (cluster.length > 1) {
+        for (const ci of cluster) {
+          dupClusterVisited.add(ci);
+          dupNetIndexSet.add(netLabelItems[ci]);
+        }
+        const kinds = [...new Set(cluster.map((ci) => (netLabelItems[ci].kind === 'netlabel' ? '_NETLABEL_' : 'NET')))].join('+');
+        findings.blocker.push({
+          rule: 'sch.netlabel.duplicate',
+          file: pageLabel,
+          loc: { x: round2(a.x), y: round2(a.y) },
+          message: `Duplicate/stacked net label "${a.value}" (${cluster.length}× ${kinds}) near (${round2(a.x)}, ${round2(a.y)}) causes double-vision ghost text. Keep only one wire NET label and delete orphaned _NETLABEL_ records.`,
+        });
+      }
+    }
+
+    // Check visible label overlaps (Designator, Name, NET, _NETLABEL_, Global Net Name, free TEXT)
+    const reportedOverlapKeys = new Set();
     for (let i = 0; i < visibleLabels.length; i += 1) {
       for (let j = i + 1; j < visibleLabels.length; j += 1) {
-        if (boxesOverlap(visibleLabels[i].box, visibleLabels[j].box, 2.5)) {
+        const la = visibleLabels[i];
+        const lb = visibleLabels[j];
+        // Skip duplicate same-net clusters already promoted to sch.netlabel.duplicate Blocker
+        if (
+          (la.kind === 'wire-net' || la.kind === 'netlabel') &&
+          (lb.kind === 'wire-net' || lb.kind === 'netlabel') &&
+          la.value === lb.value &&
+          Math.hypot(la.x - lb.x, la.y - lb.y) <= 12
+        ) {
+          continue;
+        }
+        // Only test one representative per duplicate netlabel cluster to avoid flooding
+        if (dupNetIndexSet.has(la) && la.kind === 'netlabel') continue;
+        if (dupNetIndexSet.has(lb) && lb.kind === 'netlabel') continue;
+        const shrink = (la.kind === 'comp-attr' && lb.kind === 'comp-attr') ? 2.5 : 2.0;
+        if (boxesOverlap(la.box, lb.box, shrink)) {
+          const rk = `${la.owner}|${lb.owner}`;
+          if (reportedOverlapKeys.has(rk)) continue;
+          reportedOverlapKeys.add(rk);
           findings.warning.push({
             rule: 'sch.text.overlap',
             file: pageLabel,
-            loc: { x: round2((visibleLabels[i].box.x0 + visibleLabels[i].box.x1) / 2), y: round2((visibleLabels[i].box.y0 + visibleLabels[i].box.y1) / 2) },
-            message: `Possible text overlap: ${visibleLabels[i].owner} ("${visibleLabels[i].value}") and ${visibleLabels[j].owner} ("${visibleLabels[j].value}").`,
+            loc: { x: round2((la.box.x0 + la.box.x1) / 2), y: round2((la.box.y0 + la.box.y1) / 2) },
+            message: `Possible text overlap: ${la.owner} ("${la.value}") and ${lb.owner} ("${lb.value}").`,
           });
         }
       }
     }
 
-    // Check wires crossing component body interiors (Blocker) & text overlapping wires/bodies (Warning)
+    // Check wires crossing component body interiors (Blocker) & text overlapping wires/bodies/zone borders (Warning)
     const compBodies = [];
     for (const rc of realComps) {
       if (rc.isPowerFlag) continue;
       const des = String(rc.aMap.Designator || rc.comp.id).trim();
       for (const br of worldRectsForComponent(rc.sym, rc.comp)) {
-        compBodies.push({ des, box: br });
+        compBodies.push({ compId: rc.comp.id, des, box: br });
       }
     }
     const reportedBodyCross = new Set();
@@ -758,9 +888,16 @@ function auditSchematicFile(filePath, findings, opts) {
       }
     }
     for (const lb of visibleLabels) {
+      if (dupNetIndexSet.has(lb) && lb.kind === 'netlabel') continue;
       for (const w of wires) {
+        if (lb.kind === 'wire-net' && w.lineGroup === lb.parentId) continue;
+        if (lb.kind === 'power-flag') continue;
         const hit = segmentCrossesBoxInterior(w, lb.box, 2.5);
         if (hit) {
+          // Allow a net label resting directly on/above its own horizontal wire baseline
+          if ((lb.kind === 'wire-net' || lb.kind === 'netlabel') && Math.abs(w.y1 - w.y2) <= EPS && Math.abs(w.y1 - lb.y) <= 3.0) {
+            continue;
+          }
           findings.warning.push({
             rule: 'sch.text.overlaps-wire',
             file: pageLabel,
@@ -770,13 +907,45 @@ function auditSchematicFile(filePath, findings, opts) {
           break;
         }
       }
-      for (const cb of compBodies) {
-        if (cb.box.x1 - cb.box.x0 >= 25 && cb.box.y1 - cb.box.y0 >= 25 && boxesOverlap(lb.box, cb.box, 2.0)) {
+      if (lb.kind === 'comp-attr' || lb.kind === 'text') {
+        for (const cb of compBodies) {
+          const wBox = cb.box.x1 - cb.box.x0;
+          const hBox = cb.box.y1 - cb.box.y0;
+          const isOwnComp = lb.parentId && cb.compId === lb.parentId;
+          const bigEnough = isOwnComp ? (wBox >= 25 && hBox >= 25) : (wBox >= 6 && hBox >= 6);
+          if (bigEnough && boxesOverlap(lb.box, cb.box, 2.0)) {
+            findings.warning.push({
+              rule: 'sch.text.overlaps-body',
+              file: pageLabel,
+              loc: { x: round2((lb.box.x0 + lb.box.x1) / 2), y: round2((lb.box.y0 + lb.box.y1) / 2) },
+              message: `Label ${lb.owner} ("${lb.value}") overlaps component body ${cb.des}.`,
+            });
+            break;
+          }
+        }
+      }
+      // Check if any label crosses a dashed functional-zone box border
+      for (const z of zoneBoxes) {
+        const edges = [
+          { x1: z.x0, y1: z.y0, x2: z.x1, y2: z.y0 },
+          { x1: z.x0, y1: z.y1, x2: z.x1, y2: z.y1 },
+          { x1: z.x0, y1: z.y0, x2: z.x0, y2: z.y1 },
+          { x1: z.x1, y1: z.y0, x2: z.x1, y2: z.y1 },
+        ];
+        let crossed = null;
+        for (const e of edges) {
+          const hit = segmentCrossesBoxInterior(e, lb.box, 1.5);
+          if (hit) {
+            crossed = hit;
+            break;
+          }
+        }
+        if (crossed) {
           findings.warning.push({
-            rule: 'sch.text.overlaps-body',
+            rule: 'sch.text.overlaps-zone-border',
             file: pageLabel,
-            loc: { x: round2((lb.box.x0 + lb.box.x1) / 2), y: round2((lb.box.y0 + lb.box.y1) / 2) },
-            message: `Label ${lb.owner} ("${lb.value}") overlaps component body ${cb.des}.`,
+            loc: crossed,
+            message: `Label ${lb.owner} ("${lb.value}") crosses zone box ${z.id} border near (${crossed.x}, ${crossed.y}).`,
           });
           break;
         }

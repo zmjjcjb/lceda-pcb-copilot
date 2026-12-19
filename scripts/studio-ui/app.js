@@ -119,7 +119,8 @@
     }
   }
 
-  function openModal({ title, bodyHtml, footHtml, onMount }) {
+  function openModal({ title, bodyHtml, footHtml, onMount, wide = false }) {
+    $('#modal-box').classList.toggle('modal-wide', Boolean(wide));
     $('#modal-title').textContent = title;
     $('#modal-body').innerHTML = bodyHtml;
     $('#modal-foot').innerHTML = footHtml;
@@ -129,6 +130,84 @@
 
   function closeModal() {
     $('#modal-backdrop').classList.add('hidden');
+    $('#modal-box').classList.remove('modal-wide');
+  }
+
+  function projectFileUrl(relPath, { download = false } = {}) {
+    const q = new URLSearchParams({ path: relPath });
+    if (download) q.set('download', '1');
+    return `/api/project/${encodeURIComponent(store.currentId)}/file?${q.toString()}`;
+  }
+
+  function normalizeDatasheetRef(ds, fallbackFile = '', fallbackPage = null, fallbackDocId = '') {
+    if (typeof ds === 'string' && ds.trim()) {
+      const [filePart, pagePart] = ds.trim().split('#page=');
+      return { file: filePart.trim(), page: pagePart ? Math.max(1, Number(pagePart) || 1) : (fallbackPage ? Math.max(1, Number(fallbackPage) || 1) : 1), documentId: fallbackDocId || '' };
+    }
+    if (ds && typeof ds === 'object') {
+      const file = String(ds.file || ds.path || fallbackFile || '').trim();
+      const page = Math.max(1, Number(ds.page || fallbackPage || 1) || 1);
+      const documentId = String(ds.documentId || ds.docId || fallbackDocId || '').trim();
+      if (file || documentId) return { file, page, documentId, label: ds.label || '' };
+    }
+    if (fallbackFile) return { file: String(fallbackFile).trim(), page: Math.max(1, Number(fallbackPage || 1) || 1), documentId: String(fallbackDocId || '').trim() };
+    return null;
+  }
+
+  function openPdfModal({ file, page = 1, title = '', documentId = '' }) {
+    if (!file || SNAPSHOT || store.state?.readOnly) {
+      showToast('离线快照/只读示例请直接打开本地 sources/ 目录查看 PDF');
+      return;
+    }
+    const startPage = Math.max(1, Number(page) || 1);
+    const buildSrc = (p) => `${projectFileUrl(file)}#page=${p}&navpanes=0&zoom=page-width`;
+    const fileName = file.split('/').pop() || file;
+    openModal({
+      title: title || `数据手册预览 · ${fileName}`,
+      wide: true,
+      bodyHtml: `
+        <div class="pdf-bar">
+          <span>文件：<code>${esc(file)}</code></span>
+          ${documentId ? `<span class="pill pill-accent">DocID: ${esc(documentId)}</span>` : ''}
+          <label style="display:inline-flex;align-items:center;gap:6px;margin-left:auto;">
+            第 <input id="pdf-page-input" type="number" min="1" value="${startPage}" /> 页
+            <button id="pdf-page-go" class="btn btn-sm" type="button">跳转</button>
+          </label>
+          <a id="pdf-open-tab" class="btn btn-sm" href="${esc(buildSrc(startPage))}" target="_blank" rel="noopener">新标签页打开</a>
+          <a class="btn btn-sm" href="${esc(projectFileUrl(file, { download: true }))}">下载 PDF</a>
+        </div>
+        <iframe id="pdf-viewer-frame" class="pdf-frame" title="${esc(fileName)}" src="${esc(buildSrc(startPage))}"></iframe>
+        <p style="font-size:11.5px;color:var(--muted);margin-top:6px;">提示：使用浏览器内置离线 PDF 阅读器（零外网 CDN）；若当前环境未启用内嵌 PDF，请点击右上角「新标签页打开」或「下载 PDF」。</p>`,
+      footHtml: '<button id="pdf-close" class="btn" type="button">关闭</button>',
+      onMount: (box) => {
+        const jump = () => {
+          const p = Math.max(1, Number($('#pdf-page-input', box).value) || 1);
+          const next = buildSrc(p);
+          const frame = $('#pdf-viewer-frame', box);
+          // Reassign src via blank hop when same file to force page hash update
+          frame.src = 'about:blank';
+          requestAnimationFrame(() => { frame.src = next; });
+          $('#pdf-open-tab', box).href = next;
+        };
+        $('#pdf-page-go', box).addEventListener('click', jump);
+        $('#pdf-page-input', box).addEventListener('keydown', (e) => { if (e.key === 'Enter') jump(); });
+        $('#pdf-close', box).addEventListener('click', closeModal);
+      },
+    });
+  }
+
+  function openImageLightbox({ url, title, downloadUrl = '', subtitle = '' }) {
+    openModal({
+      title: title || '高清图预览',
+      wide: true,
+      bodyHtml: `
+        ${subtitle ? `<p style="font-size:12px;color:var(--muted);margin-bottom:8px;">${esc(subtitle)}</p>` : ''}
+        <img class="lightbox-img" src="${esc(url)}" alt="${esc(title || '')}" />`,
+      footHtml: `${downloadUrl ? `<a class="btn" href="${esc(downloadUrl)}">下载原图</a>` : ''}<button id="lb-close" class="btn btn-primary" type="button">关闭</button>`,
+      onMount: (box) => {
+        $('#lb-close', box).addEventListener('click', closeModal);
+      },
+    });
   }
 
   function applyTheme() {
@@ -878,7 +957,71 @@
         </div>`;
     }).join('');
 
-    const bomRows = bom.map((b) => `
+    const sourceFiles = st.files?.sources || [];
+    const sourcePdfs = sourceFiles.filter((f) => /\.pdf$/i.test(f.name));
+    const canOpenPdf = !SNAPSHOT && !st.readOnly;
+    const candidates = Array.isArray(ir.candidates) ? ir.candidates : (Array.isArray(ir.selectionDecisions) ? ir.selectionDecisions : []);
+
+    const findMatchingPdf = (mpn, lcsc) => {
+      const keys = [lcsc, mpn].map((x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '')).filter((k) => k.length >= 4);
+      for (const f of sourcePdfs) {
+        const fn = f.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (keys.some((k) => fn.includes(k) || (k.length >= 6 && fn.includes(k.slice(0, 8))))) return f.path;
+      }
+      return '';
+    };
+
+    const renderDsBtn = (dsRef, labelOverride = '', titlePrefix = '') => {
+      if (!dsRef || !dsRef.file) {
+        if (dsRef?.documentId) return `<span class="pill" title="手册编号">${esc(dsRef.documentId)} · P.${dsRef.page || 1}</span>`;
+        return '—';
+      }
+      const txt = labelOverride || `手册 P.${dsRef.page || 1}`;
+      if (!canOpenPdf) return `<span class="pill" title="请在本地 sources/ 查看">${esc(txt)}</span>`;
+      return `<button class="btn btn-sm" type="button" data-open-pdf="${esc(dsRef.file)}" data-pdf-page="${dsRef.page || 1}" data-pdf-title="${esc(`${titlePrefix ? `${titlePrefix} · ` : ''}${dsRef.file.split('/').pop()} (P.${dsRef.page || 1})`)}" data-pdf-docid="${esc(dsRef.documentId || '')}">${esc(txt)}</button>`;
+    };
+
+    const candGroupsHtml = candidates.map((g) => {
+      const opts = Array.isArray(g.options) ? g.options : [];
+      const cards = opts.map((o) => {
+        const dsRef = normalizeDatasheetRef(o.datasheet, o.datasheetFile || findMatchingPdf(o.mpn, o.lcsc), o.datasheetPage, o.documentId);
+        const bullets = (o.highlights || o.pros || []).slice(0, 4).map((x) => `<li>${esc(x)}</li>`).join('');
+        return `
+          <div class="cand-card ${o.selected ? 'selected' : ''}">
+            <div class="cand-head">
+              <div>
+                <div class="cand-mpn">${esc(o.mpn || o.name || '-')}</div>
+                <div style="font-size:11.5px;color:var(--muted);">${esc(o.package || '')}${o.lcsc ? ` · <code>${esc(o.lcsc)}</code>` : ''}</div>
+              </div>
+              <span class="pill ${o.selected ? 'pill-ok' : ''}">${o.selected ? '已选用 ✓' : esc(o.badge || '备选')}</span>
+            </div>
+            <div class="cand-chips">
+              ${o.unitPrice !== undefined ? `<span class="pill">¥${Number(o.unitPrice).toFixed(2)}</span>` : ''}
+              ${o.stock !== undefined ? `<span class="pill">库存 ${esc(o.stock)}</span>` : ''}
+              ${o.lcscTier ? `<span class="pill ${o.lcscTier === 'basic' ? 'pill-ok' : 'pill-warn'}">${esc(o.lcscTier)}</span>` : ''}
+              ${o.keySpec ? `<span class="pill pill-accent">${esc(o.keySpec)}</span>` : ''}
+            </div>
+            ${bullets ? `<ul class="cand-bullets">${bullets}</ul>` : ''}
+            ${o.reason ? `<div class="cand-reason">${esc(o.reason)}</div>` : ''}
+            <div class="cand-foot">
+              <span style="font-size:11px;color:var(--muted);">${o.documentId ? `<code>${esc(o.documentId)}</code>` : ''}</span>
+              ${dsRef?.file ? renderDsBtn(dsRef, `查看手册 P.${dsRef.page || 1}`, o.mpn || g.role) : ''}
+            </div>
+          </div>`;
+      }).join('');
+      return `
+        <div class="cand-group">
+          <div class="cand-group-head">
+            <strong>${esc(g.role || g.title || g.id || '器件对比')}${g.refdes ? ` · <code>${esc(g.refdes)}</code>` : ''}</strong>
+            <span class="pill">${opts.length} 个候选</span>
+          </div>
+          <div class="cand-grid">${cards}</div>
+        </div>`;
+    }).join('');
+
+    const bomRows = bom.map((b) => {
+      const dsRef = normalizeDatasheetRef(b.datasheet, b.datasheetFile || findMatchingPdf(b.mpn, b.lcsc), b.datasheetPage, b.documentId);
+      return `
       <tr style="${b.addIntoBom === false ? 'opacity:0.55;' : ''}">
         <td><strong>${esc(b.refdes)}</strong></td>
         <td>${esc(b.module || '-')}</td>
@@ -890,8 +1033,12 @@
         <td class="num">${b.stock ?? '—'}</td>
         <td><span class="pill ${b.lcscTier === 'basic' ? 'pill-ok' : b.lcscTier === 'extended' ? 'pill-warn' : ''}">${esc(b.lcscTier || '-')}</span></td>
         <td>${b.canPaster === true ? '✓' : b.canPaster === false ? '手焊' : '—'}</td>
+        <td>${renderDsBtn(dsRef, dsRef?.page ? `P.${dsRef.page}` : '手册', `${b.refdes} ${b.mpn || ''}`)}</td>
         <td style="font-size:11.5px;color:var(--muted);">${esc((b.alternates || []).join(', ') || '—')}</td>
-      </tr>`).join('');
+      </tr>`;
+    }).join('');
+
+    const pdfStripHtml = sourcePdfs.map((f) => renderDsBtn({ file: f.path, page: 1 }, `📄 ${f.name} (${fmtBytes(f.size)})`, f.name)).join('');
 
     const defRows = deferred.map((d) => `
       <tr>
@@ -909,10 +1056,20 @@
         <div class="card-title"><span>供电树自底向上折算</span><span class="pill">输入 ${pt.totalInputTypW ?? 0}W 典型 / ${pt.totalInputMaxW ?? 0}W 峰值</span></div>
         ${railRows ? `<div class="table-wrap"><table><thead><tr><th>电源轨</th><th>上级</th><th class="num">电压</th><th>拓扑</th><th class="num">直连</th><th class="num">下级折算</th><th class="num">总计</th><th class="num">损耗</th><th>余量</th></tr></thead><tbody>${railRows}</tbody></table></div>` : '<div class="empty-state" style="padding:18px;">尚未定义电源轨</div>'}
       </div>
+      ${candGroupsHtml ? `
+      <div class="card" id="candidate-cards">
+        <div class="card-title"><span>核心器件候选对比</span><span class="pill pill-accent">${candidates.length} 组决策</span></div>
+        ${candGroupsHtml}
+      </div>` : ''}
       <div class="card">
         <div class="card-title"><span>BOM 物料清单</span><span class="pill">${bom.length} 行</span></div>
-        ${bomRows ? `<div class="table-wrap"><table><thead><tr><th>位号</th><th>模块</th><th>型号</th><th>立创 C 号</th><th>封装</th><th class="num">数量</th><th class="num">单价</th><th class="num">库存</th><th>档位</th><th>SMT</th><th>替代料</th></tr></thead><tbody>${bomRows}</tbody></table></div>` : '<div class="empty-state" style="padding:18px;">尚未录入 BOM</div>'}
+        ${bomRows ? `<div class="table-wrap"><table><thead><tr><th>位号</th><th>模块</th><th>型号</th><th>立创 C 号</th><th>封装</th><th class="num">数量</th><th class="num">单价</th><th class="num">库存</th><th>档位</th><th>SMT</th><th>手册</th><th>替代料</th></tr></thead><tbody>${bomRows}</tbody></table></div>` : '<div class="empty-state" style="padding:18px;">尚未录入 BOM</div>'}
       </div>
+      ${sourcePdfs.length ? `
+      <div class="card">
+        <div class="card-title"><span>数据手册 PDF 预览（<code>sources/</code>）</span><span class="pill">${sourcePdfs.length} 份 · 支持 #page=N 跳转</span></div>
+        <div class="source-strip">${pdfStripHtml}</div>
+      </div>` : ''}
       <div class="card">
         <div class="card-title"><span>模块划分（${mods.length}）</span></div>
         ${modCards ? `<div class="grid-2">${modCards}</div>` : '<div class="empty-state" style="padding:18px;">尚未录入模块</div>'}
@@ -921,6 +1078,15 @@
         <div class="card-title"><span>延后项账本（Deferred Ledger）</span><span class="pill">${deferred.length} 条</span></div>
         ${defRows ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>分类</th><th>说明</th><th>状态</th><th>关闭依据</th></tr></thead><tbody>${defRows}</tbody></table></div>` : '<div class="empty-state" style="padding:18px;">暂无延后项</div>'}
       </div>`;
+
+    $$('[data-open-pdf]').forEach((btn) => {
+      btn.addEventListener('click', () => openPdfModal({
+        file: btn.dataset.openPdf,
+        page: Number(btn.dataset.pdfPage) || 1,
+        title: btn.dataset.pdfTitle || '',
+        documentId: btn.dataset.pdfDocid || '',
+      }));
+    });
   }
 
   // ---------- Interactive Pan/Zoom SVG Viewer + Pin Helper ----------
@@ -1311,7 +1477,46 @@
         <div id="pcb-ann-panel" class="ann-panel"></div>
       </div>
       <div id="craft-card" class="card" style="margin-top:16px;"></div>` : `
-      <div class="card empty-state"><strong>尚未检测到 <code>.epcb2</code> PCB 文件</strong>${st.isExample ? '当前内置示例仅包含 <code>design-ir.json</code>（可在「原理图预览」查看系统框图）。' : '请将嘉立创 <code>.eprj3</code> 工程导入 <code>eda/</code> 或先完成 Stage 5 布局布线。'}</div>`}`;
+      <div class="card empty-state"><strong>尚未检测到 <code>.epcb2</code> PCB 文件</strong>${st.isExample ? '当前内置示例仅包含 <code>design-ir.json</code>（可在「原理图预览」查看系统框图）。' : '请将嘉立创 <code>.eprj3</code> 工程导入 <code>eda/</code> 或先完成 Stage 5 布局布线。'}</div>`}
+      <div id="pcb-gallery"></div>`;
+
+    const galleryImgs = (st.files?.preview || []).filter((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
+    if (galleryImgs.length > 0 && !SNAPSHOT && !ro) {
+      const badgeFor = (name) => {
+        const n = name.toLowerCase();
+        if (n.includes('3d')) return '3D 渲染';
+        if (n.includes('top')) return '顶层导出';
+        if (n.includes('bot')) return '底层导出';
+        if (n.includes('sch')) return '原理图';
+        if (n.includes('iso') || n.includes('angle') || n.includes('persp')) return '3D 视角';
+        return '高清导出';
+      };
+      const cards = galleryImgs.map((f) => {
+        const url = projectFileUrl(f.path);
+        const dl = projectFileUrl(f.path, { download: true });
+        return `
+          <button class="gallery-card" type="button" data-lb-url="${esc(url)}" data-lb-dl="${esc(dl)}" data-lb-title="${esc(f.name)}" data-lb-sub="${esc(`${f.path} · ${fmtBytes(f.size)}`)}">
+            <div class="gallery-thumb">
+              <img src="${esc(url)}" alt="${esc(f.name)}" loading="lazy" />
+              <span class="gallery-badge">${esc(badgeFor(f.name))}</span>
+            </div>
+            <div class="gallery-meta"><strong>${esc(f.name)}</strong><span>${fmtBytes(f.size)}</span></div>
+          </button>`;
+      }).join('');
+      $('#pcb-gallery').innerHTML = `
+        <div class="card" style="margin-top:16px;">
+          <div class="card-title"><span>高清导出图 / 3D PNG 画廊（<code>preview/</code>）</span><span class="pill pill-accent">${galleryImgs.length} 张 · 点击放大</span></div>
+          <div class="gallery-grid">${cards}</div>
+        </div>`;
+      $$('[data-lb-url]', $('#pcb-gallery')).forEach((el) => {
+        el.addEventListener('click', () => openImageLightbox({
+          url: el.dataset.lbUrl,
+          downloadUrl: el.dataset.lbDl,
+          title: el.dataset.lbTitle,
+          subtitle: el.dataset.lbSub,
+        }));
+      });
+    }
 
     if (!hasPcb) return;
 
@@ -1527,7 +1732,7 @@
     const sims = st.files?.sim || [];
     const draft = st.files?.exportsDraft || [];
     const verified = st.files?.exportsVerified || [];
-    const allViewable = [...docs, ...sims.filter((f) => /\.(log|cir|asc|txt|md)$/i.test(f.name))];
+    const allViewable = [...docs, ...sims.filter((f) => /\.(log|cir|asc|txt|md|png|jpe?g|webp|svg)$/i.test(f.name))];
 
     if (!store.selectedDoc && allViewable.length > 0) store.selectedDoc = allViewable[0].path;
 
@@ -1565,6 +1770,16 @@
 
     if (store.selectedDoc) {
       const viewer = $('#doc-viewer');
+      if (/\.(png|jpe?g|webp|svg)$/i.test(store.selectedDoc)) {
+        if (SNAPSHOT || st.readOnly) {
+          viewer.innerHTML = '<div class="empty-state">离线快照未嵌入此图片</div>';
+        } else {
+          const url = projectFileUrl(store.selectedDoc);
+          const dl = projectFileUrl(store.selectedDoc, { download: true });
+          viewer.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><strong>${esc(store.selectedDoc.split('/').pop())}</strong><a class="btn btn-sm" href="${esc(dl)}">下载原图</a></div><div class="doc-img-wrap"><img src="${esc(url)}" alt="${esc(store.selectedDoc)}" /></div>`;
+        }
+        return;
+      }
       let content = store.docCache[store.selectedDoc];
       if (content === undefined && !SNAPSHOT) {
         viewer.innerHTML = '<div class="empty-state">读取中...</div>';

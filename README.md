@@ -12,7 +12,128 @@
 [![Skills](https://img.shields.io/badge/skills-9_modular-8b5cf6.svg)](#模块化-skill-一览)
 [![Zero Deps](https://img.shields.io/badge/deps-0_npm_packages_(Node_20%2B)-14b8a6.svg)](#前置依赖)
 
+**[3 分钟快速上手（5 步图文版 Quick Start）→](docs/QUICK_START.md)**
+
+[效果一览](#效果一览实拍界面与真实工程产出) · [离线监督工作台](#离线-html-监督工作台pcb-copilot-studio) · [六阶段工作流](#六阶段工作流) · [PCB 双轴模式](#pcb-双轴模式质量轴--布线画法轴必须主动提醒) · [快速开始](#快速开始windows) · [目录结构](#目录结构)
+
 </div>
+
+<table>
+  <tr>
+    <td width="52%" align="center">
+      <img src="docs/images/studio-hub.png" alt="PCB Copilot Studio 工程大厅" width="100%" /><br/>
+      <sub><b>离线 HTML 监督工作台（PCB Copilot Studio v2.0）</b> · 零 CDN / 本地实时同步</sub>
+    </td>
+    <td width="48%" align="center">
+      <img src="docs/images/esp32-3d-hero.png" alt="ESP32-C3 记录仪 3D 成品渲染" width="100%" /><br/>
+      <sub><b>嘉立创专业版 WebGPU 3D 成品渲染</b> · ESP32-C3 温湿度记录仪（2L）</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 效果一览（实拍界面与真实工程产出）
+
+> 以下所有截图与渲染图均由本仓库内置脚本、`PCB Copilot Studio`、LTspice 26.2 与嘉立创 EDA 专业版 V4.1 真实生成。
+
+### 1. 阶段确认闸门、供电树折算与手册页码取证
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/studio-confirm.png" alt="Stage 1 确认闸门与 PCB 双轴选择" width="100%" /><br/>
+      <sub><b>Stage 1 确认闸门</b>：可视化选择 PCB 质量轴（<code>standard</code> / <code>master</code> + 4 档画像）与布线画法轴（<code>router</code> / <code>hybrid</code> / <code>manual</code>）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/studio-bom-candidates.png" alt="供电树折算与核心器件候选对比" width="100%" /><br/>
+      <sub><b>供电树自底向上折算 + 候选对比卡</b>：实时计算损耗与余量，展示立创 C 号、实时库存与选型依据</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><b>展开查看：离线 PDF 数据手册页码直达（<code>#page=N</code> 弹窗取证）</b></summary>
+<p align="center">
+  <img src="docs/images/studio-pdf-modal.png" alt="SY8088AAC 数据手册第 2 页弹窗预览" width="92%" /><br/>
+  <sub>点击候选卡或 BOM 中的 <code>查看手册 P.2</code> 按钮，零外网 CDN 直接在浏览器内嵌定位本地 PDF 对应页核对引脚与公式</sub>
+</p>
+</details>
+
+### 2. 原理图美化 Before / After 对比（原生 `.esch2` 导出）
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/sch-before.png" alt="原理图优化前" width="100%" /><br/>
+      <sub><b>优化前</b>：AI 零散布局、矩形占位符号、无分区框、未标 NC、文本与导线遮挡</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/sch-after.png" alt="原理图优化后" width="100%" /><br/>
+      <sub><b>优化后</b>：A4 蓝灰虚线四分区、标准电路符号、绿色 NC 标全、T 节点自动拆线、<code>eprj3-audit</code> 0 Blocker / 0 Warning</sub>
+    </td>
+  </tr>
+</table>
+
+### 3. 自动编译系统框图与零重影详细原理图
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/studio-sch-p1.png" alt="P1 系统框图离线矢量预览" width="100%" /><br/>
+      <sub><b>P1 系统框图（<code>design-ir.json</code> 自动编译）</b>：多行自适应换行、矢量滚轮缩放与草稿水印切换</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/esp32-sch-native.png" alt="ESP32-C3 记录仪原生原理图" width="100%" /><br/>
+      <sub><b>ESP32-C3 温湿度记录仪原生原理图（27 器件）</b>：内置 <code>sch.netlabel.duplicate</code> 阻断防重影，四区清晰零叠字</sub>
+    </td>
+  </tr>
+</table>
+
+### 4. 三层 SPICE 闭环仿真 & 离线 PCB 分层 / 网络高亮
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/spice-buck-en.png" alt="LTspice 5V 转 3.3V 瞬态与 EN 延时波形" width="100%" /><br/>
+      <sub><b>Stage 4 LTspice 26.2 瞬态验证</b>：350 mA Wi-Fi TX 突跌 <code>3.178 V &gt; 3.00 V</code>、EN 复位延时 <code>2.45 ms</code> 全项达标</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/studio-pcb-net.png" alt="离线 2D PCB 矢量预览与 3V3 网络高亮" width="100%" /><br/>
+      <sub><b>离线 2D PCB 矢量预览</b>：支持全层 / 顶层 / 底层 / 内层 / 丝印过滤、飞线开关与 <code>3V3</code> 单网高亮</sub>
+    </td>
+  </tr>
+</table>
+
+### 5. PCB 大师 6 维工艺评分 & 网页落针审图闭环
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/studio-craft-score.png" alt="PCB 大师 6 维工艺评分" width="100%" /><br/>
+      <sub><b>PCB 大师 6 维定量评分（94.2 / 100 · A 级）</b>：覆盖走线美学、回流、焊接友好、布局、过孔与丝印，支持 4 档画像切换</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/studio-pin-resolved.png" alt="网页点选落针批注与 AI 闭环修改" width="100%" /><br/>
+      <sub><b>人机审图闭环</b>：网页点击落针留批注（不改源文件）→ AI 修改原生 <code>.epcb2</code> 移出 J1 丝印 → 丝印分升至 100/100 并标记已处理</sub>
+    </td>
+  </tr>
+</table>
+
+### 6. 双示例板 3D 实物渲染（2 层新建 & 4 层成熟验证）
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/esp32-3d-hero.png" alt="ESP32-C3 温湿度记录仪 2L 3D 渲染" width="100%" /><br/>
+      <sub><b>ESP32-C3 温湿度记录仪（2L · 50×35 mm）</b>：USB-C + SY8088AAC + SHT30 + OLED 排母（<code>hand-solder</code> + <code>hybrid</code>）</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/carrier-3d-iso.png" alt="nRF52840 无线 DAPLink 4L 载板 3D 渲染" width="100%" /><br/>
+      <sub><b>nRF52840 DAPLink 载板（4L · 26.4×44 mm）</b>：87 颗地孔、0 Blocker / 0 Warning、94.5 分通过门禁放行 <code>exports/verified/</code></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -326,6 +447,7 @@ lceda-pcb-copilot/
 ├── mcp_config.example.json            # MCP 配置模板（install.ps1 据此生成本机 mcp_config.json）
 ├── install.ps1                        # Windows 安装脚本（支持 -WhitelistProjectsDir / Claude / Codex / doctor）
 ├── projects/                          # 用户硬件工程工作区（.gitignore 忽略子目录，仅保留 README.md）
+├── docs/                              # 快速上手文档（QUICK_START.md）与 README 实拍效果图（images/）
 ├── examples/                          # 内置只读示例（carrier-v2 design-ir 与 beautify 配置）
 ├── assets/logo.svg                    # 插件图标
 ├── agents/pcb-auditor.md              # 严格只读独立审查子代理

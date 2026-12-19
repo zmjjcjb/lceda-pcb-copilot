@@ -273,7 +273,9 @@ function isAllowedDocRel(rel) {
 function isAllowedFileRel(rel) {
   const norm = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
   if (!norm || norm.includes('..') || norm.includes('\0')) return false;
-  return norm.startsWith('preview/') || norm.startsWith('exports/') || norm.startsWith('sources/');
+  if (norm.startsWith('preview/') || norm.startsWith('exports/') || norm.startsWith('sources/')) return true;
+  if (norm.startsWith('sim/') && /\.(png|jpe?g|webp|gif|svg|pdf|log|cir|asc|txt)$/i.test(norm)) return true;
+  return false;
 }
 
 /**

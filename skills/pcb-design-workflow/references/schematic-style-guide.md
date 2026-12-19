@@ -37,9 +37,10 @@ Group every component into a clear functional module enclosed by a **dashed rect
    - Use strictly **90° horizontal/vertical wires** (no 45° or arbitrary diagonal segments; no zero-length wires).
    - Wire tightly-coupled peripheral parts **directly** instead of creating disconnected "net-label soup": decoupling caps directly on their IC's VDD rail, RC reset & BOOT buttons directly to EN/BOOT, TVS directly inline between connector and IC, RF matching components directly in series/shunt (`RF1 → L1 → ANT1` + shunt `C1`).
    - Place an explicit **junction dot** at every 3-way T-intersection (never leave ambiguous wire crossings).
-3. **Inter-Zone Net Labels**:
+3. **Inter-Zone Net Labels (Single Label Only — Zero Ghosting!)**:
    - Use clean horizontal wire stubs (`40–70 raw`) with net labels aligned **above** the wire (never overlapping pin numbers, pin names, component borders, or vertical wires).
-   - Maintain **≥ 20 raw** vertical pitch between adjacent parallel signal wires.
+   - **Never stack standalone `_NETLABEL_` records on top of a wire that already carries a `NET` attribute** (JLCEDA Pro renders both, producing double-vision ghost text). When deleting and redrawing wires, always delete orphaned `$$root` `_NETLABEL_` records first (`sch-beautify.mjs` `cleanOrphanNetLabels: true`, verified by `eprj3-audit.mjs` `sch.netlabel.duplicate = 0`).
+   - Maintain **≥ 20 raw** vertical pitch between adjacent parallel signal wires (or reduce `NET` font size to `6.5–7` and align away from pin stubs on dense 10-raw-pitch connector/MCU banks).
 
 ---
 
@@ -73,7 +74,8 @@ Before leaving Stage 3, export a high-resolution PNG of each schematic sheet and
 - [ ] A4 (or appropriate) frame present; title block populated and **0 overlap** (≥ 25 raw margin).
 - [ ] Every component resides inside an aligned **dashed functional-zone box** with a crisp main title + 1-line subtitle (and bottom PCB note where applicable).
 - [ ] **0 wires crossing component bodies** (`sch.wire.crosses-body` = 0) and **0 labels overlapping wires/bodies** (`sch.text.overlaps-wire` / `overlaps-body` = 0).
-- [ ] **0 text collisions** (designators/values outside bodies, no overlapping `H1–H4`/pin labels, no label crossing a wire or dashed border).
+- [ ] **0 duplicate/ghost net labels** (`sch.netlabel.duplicate` = 0 — never mix `_NETLABEL_` on top of wire `NET`).
+- [ ] **0 text collisions** (designators/values/NET labels/free notes outside bodies, no overlapping `H1–H4`/pin labels, no label crossing a wire or dashed zone border — `sch.text.overlap`, `sch.text.overlaps-wire`, `sch.text.overlaps-zone-border` = 0).
 - [ ] **0 power/GND collisions** (all `PWR` point UP, all `GND` point DOWN, none touching/crossing adjacent signal wires).
 - [ ] Closely-coupled passives (decoupling, RC reset, TVS, RF match) are **directly wired** with 90° orthogonal segments and explicit T-junction dots.
 - [ ] **0 bare placeholder rectangles** used for standard passives/RF/mounting holes.

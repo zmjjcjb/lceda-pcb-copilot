@@ -61,7 +61,27 @@ try {
   assert.ok(diag.svg.includes('systemdiagram_node_mcu'));
   assert.ok(diag.svg.includes('板外模块'));
   assert.ok(diag.svg.includes('DRAFT'));
+  assert.ok(diag.svg.includes('data-native-id="layer:connection-labels"'), 'connection labels should render in dedicated top layer');
+  assert.ok(diag.svg.indexOf('layer:connection-labels') > diag.svg.indexOf('layer:modules'), 'connection labels must appear after module boxes');
+  // Verify pill label rects for same-row edges stay strictly clear of adjacent module boxes
+  const nodeRects = [...diag.svg.matchAll(/data-native-id="systemdiagram_node_([^"]+)" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g)]
+    .map((m) => ({ id: m[1], x0: Number(m[2]), y0: Number(m[3]), x1: Number(m[2]) + Number(m[4]), y1: Number(m[3]) + Number(m[5]) }));
+  const labelRects = [...diag.svg.matchAll(/data-native-id="systemdiagram_label_bg_([^"]+)" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g)]
+    .map((m) => ({ id: m[1], x0: Number(m[2]), y0: Number(m[3]), x1: Number(m[2]) + Number(m[4]), y1: Number(m[3]) + Number(m[5]) }));
+  assert.ok(labelRects.length >= 4, 'expected pill background rect for each labeled edge');
+  for (const lb of labelRects) {
+    for (const nd of nodeRects) {
+      const overlaps = lb.x0 < nd.x1 - 0.5 && lb.x1 > nd.x0 + 0.5 && lb.y0 < nd.y1 - 0.5 && lb.y1 > nd.y0 + 0.5;
+      assert.ok(!overlaps, `label ${lb.id} overlaps module box ${nd.id}`);
+    }
+  }
   new AsyncFunction('eda', diag.invokeJs);
+
+  // Verify long module summary wraps cleanly across 2 lines instead of mid-word slice(0,28)
+  const longIr = structuredClone(ir);
+  longIr.modules[0].summary = 'TYPE-C 16P + SY8088AAC (1.5MHz 1A 同步降压)';
+  const longDiag = compileSystemDiagram(longIr, { sheetSize: 'A4' });
+  assert.ok(longDiag.svg.includes('同步降压'), 'wrapped summary must preserve trailing text instead of hard slice(0,28)');
 
   console.log('ALL_SCH_RENDER_SVG_TESTS_PASSED');
 } finally {

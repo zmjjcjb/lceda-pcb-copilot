@@ -389,6 +389,7 @@ export function generateInvokeScript(spec, { dryRun = false } = {}) {
     pageName: spec.pageName || null,
     titleBlock: spec.titleBlock || null,
     replaceExistingZones: Boolean(spec.replaceExistingZones),
+    cleanOrphanNetLabels: spec.cleanOrphanNetLabels !== undefined ? Boolean(spec.cleanOrphanNetLabels) : mode === 'layout',
     normalizeAllAttributes: spec.normalizeAllAttributes !== false,
     markDanglingNc: Boolean(spec.markDanglingNc),
     save: spec.save !== false,
@@ -427,6 +428,7 @@ const summary = {
   mode: SPEC.mode,
   dryRun: SPEC.dryRun,
   removedZones: 0,
+  removedDuplicateNetLabels: 0,
   createdZones: 0,
   createdTexts: 0,
   movedComponents: 0,
@@ -544,6 +546,40 @@ for (const a of allAttrs) {
     a.setState_Italic(false);
     a.setState_Color(isDes ? T.designatorColor : T.valueColor);
     await a.done();
+  }
+}
+
+// 4b. Clean orphaned/duplicate standalone _NETLABEL_ records (prevents double-vision ghosting with wire NET labels)
+if (SPEC.cleanOrphanNetLabels) {
+  const wireNetPts = [];
+  for (const a of allAttrs) {
+    if (a.getState_Key?.() === 'NET' && a.getState_ValueVisible?.()) {
+      wireNetPts.push({ val: String(a.getState_Value?.() || '').trim(), x: Number(a.getState_X?.()), y: Number(a.getState_Y?.()) });
+    }
+  }
+  const seenStandalone = [];
+  for (const a of allAttrs) {
+    if (a.getState_Key?.() !== '_NETLABEL_') continue;
+    const pid = a.getState_ParentPrimitiveId?.();
+    const val = String(a.getState_Value?.() || '').trim();
+    const ax = Number(a.getState_X?.());
+    const ay = Number(a.getState_Y?.());
+    const isDupOfWire = wireNetPts.some((w) => w.val === val && Math.hypot(w.x - ax, w.y - ay) <= 12);
+    const isDupOfPrev = seenStandalone.some((s) => s.val === val && Math.hypot(s.x - ax, s.y - ay) <= 12);
+    const isOrphanRoot = pid === '$$root' && SPEC.wires.length > 0;
+    if (isDupOfWire || isDupOfPrev || isOrphanRoot) {
+      summary.removedDuplicateNetLabels += 1;
+      if (!SPEC.dryRun) {
+        const id = a.getState_PrimitiveId?.();
+        if (id && eda.sch_PrimitiveAttribute?.delete) {
+          await eda.sch_PrimitiveAttribute.delete(id).catch((e) => {
+            summary.errors.push(\`delete _NETLABEL_: \${e.message}\`);
+          });
+        }
+      }
+    } else {
+      seenStandalone.push({ val, x: ax, y: ay });
+    }
   }
 }
 

@@ -175,6 +175,18 @@ try {
   assert.equal((await fetch(`${base}/api/project/demo_board/file?path=design-ir.json`)).status, 403);
   const dl = await (await fetch(`${base}/api/project/demo_board/file?path=exports/draft/readme.txt`)).text();
   assert.equal(dl, 'draft artifact\n');
+  // Inline PDF & sim image preview serving (for BOM #page=N modal and LTspice waveform viewer)
+  fs.mkdirSync(path.join(proj.projectDir, 'sources'), { recursive: true });
+  fs.mkdirSync(path.join(proj.projectDir, 'sim'), { recursive: true });
+  fs.writeFileSync(path.join(proj.projectDir, 'sources', 'demo_ds.pdf'), '%PDF-1.4\n%%EOF\n');
+  fs.writeFileSync(path.join(proj.projectDir, 'sim', 'wave.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const pdfRes = await fetch(`${base}/api/project/demo_board/file?path=sources/demo_ds.pdf`);
+  assert.equal(pdfRes.status, 200);
+  assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
+  assert.match(pdfRes.headers.get('content-disposition') || '', /^inline;/);
+  const simImgRes = await fetch(`${base}/api/project/demo_board/file?path=sim/wave.svg`);
+  assert.equal(simImgRes.status, 200);
+  assert.equal((await fetch(`${base}/api/project/demo_board/file?path=sim/evil.exe`)).status, 403);
 
   // 11. SSE endpoint sends hello event
   const sseCtrl = new AbortController();

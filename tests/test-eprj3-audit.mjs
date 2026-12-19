@@ -238,6 +238,30 @@ try {
   assert.equal(rDiff.diff.swappedComponents.length, 1);
   assert.equal(rDiff.diff.changedPinFunctions.length, 1);
   assert.equal(rDiff.diff.brokenNets.length, 1);
+
+  // 4. v2.0.1: duplicate/stacked _NETLABEL_ + NET blocker, NET vs Name overlap, and zone-border crossing
+  const dupDir = path.join(tmpRoot, 'dup_net');
+  fs.mkdirSync(path.join(dupDir, 'sch'), { recursive: true });
+  fs.writeFileSync(path.join(dupDir, 'dup_net.eprj3'), '{}');
+  fs.writeFileSync(path.join(dupDir, 'sch', 'd.esch2'), [
+    rec({ type: 'DOCHEAD' }, { docType: 'SCH_PAGE', uuid: 'pg1' }),
+    rec({ type: 'META', id: 'META' }, { title: 'DupSheet' }),
+    rec({ type: 'RECT', id: 'z1' }, { dotX1: 20, dotY1: 100, dotX2: 300, dotY2: 400, strokeStyle: 'DASH', strokeColor: '#5C768D' }),
+    rec({ type: 'WIRE', id: 'w1' }, {}),
+    rec({ type: 'LINE', id: 'l1' }, { lineGroup: 'w1', startX: 100, startY: 200, endX: 180, endY: 200 }),
+    rec({ type: 'ATTR', id: 'wn1' }, { parentId: 'w1', key: 'NET', value: 'ESP_EN', valueVisible: true, x: 130, y: 200 }),
+    rec({ type: 'ATTR', id: 'nl1' }, { parentId: '$$root', key: '_NETLABEL_', value: 'ESP_EN', valueVisible: true, x: 130, y: 201, fontSize: 6.5 }),
+    rec({ type: 'ATTR', id: 'nl2' }, { parentId: '$$root', key: '_NETLABEL_', value: 'ESP_EN', valueVisible: true, x: 130, y: 201, fontSize: 6.5 }),
+    rec({ type: 'COMPONENT', id: 'r1' }, { x: 295, y: 250 }),
+    rec({ type: 'ATTR', id: 'r1d' }, { parentId: 'r1', key: 'Designator', value: 'R1', valueVisible: true, x: 292, y: 255 }),
+    rec({ type: 'ATTR', id: 'r1v' }, { parentId: 'r1', key: 'Name', value: '10k', valueVisible: true, x: 120, y: 200 }),
+  ].join('\n'));
+  const rDup = auditProject(dupDir);
+  const dupBlockerRules = new Set(rDup.findings.blocker.map((f) => f.rule));
+  const dupWarnRules = new Set(rDup.findings.warning.map((f) => f.rule));
+  assert.ok(dupBlockerRules.has('sch.netlabel.duplicate'), 'stacked _NETLABEL_ + NET must trigger Blocker');
+  assert.ok(dupWarnRules.has('sch.text.overlap'), 'Name overlapping NET label must trigger Warning');
+  assert.ok(dupWarnRules.has('sch.text.overlaps-zone-border'), 'label crossing zone dashed border must trigger Warning');
   const dRules = new Set([...rDiff.findings.blocker.map((f) => f.rule), ...rDiff.findings.warning.map((f) => f.rule)]);
   assert.ok(dRules.has('diff.frozen-footprint'));
   assert.ok(dRules.has('diff.frozen-interface'));
