@@ -331,7 +331,7 @@ export function generateReports(ir, { outDir, audit = null, simLogs = [], epro2V
       '',
       statusBanner,
       '',
-      `- **质量档**: \`${ir.meta?.qualityTier || 'balanced'}\` · **默认画法**: \`${ir.meta?.drawMode || 'hybrid'}\` · **阶段**: \`${ir.meta?.lifecycle || 'new'}\``,
+      `- **质量档**: \`${ir.meta?.qualityTier || 'balanced'}\` · **默认画法**: \`${ir.meta?.drawMode || 'hybrid'}\` · **PCB 模式**: \`${ir.meta?.pcbMode || 'unset'}${ir.meta?.pcbMode === 'master' ? `/${ir.meta?.craftProfile || 'balanced'}` : ''}\` · **PCB 布线画法**: \`${ir.meta?.pcbRouteMode || 'unset'}\` · **阶段**: \`${ir.meta?.lifecycle || 'new'}\``,
       `- **规模**: ${kpi.moduleCount} 个板载模块 · ${kpi.offboardModuleCount} 个板外模块 · ${kpi.railCount} 路电源 · ${kpi.interfaceCount} 个接口`,
       `- **总输入功率（峰值）**: ${kpi.totalInputMaxW} W · **每板 BOM 估算**: ${kpi.bomCostPerBoard} · **未关闭延后项**: ${kpi.openDeferredCount}`,
       ...(epro2Verify ? [`- **导出归档校验**: \`${epro2Verify.format?.toUpperCase()}\` ok=\`${epro2Verify.ok}\` (${epro2Verify.sizeBytes} bytes, SCH_PAGE=${epro2Verify.schematicPageCount}, PCB=${epro2Verify.pcbCount})`] : []),

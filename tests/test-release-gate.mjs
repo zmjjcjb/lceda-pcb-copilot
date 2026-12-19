@@ -53,6 +53,7 @@ try {
   assert.equal(vOk.manifest.watermarked, false);
   assert.equal(vOk.manifest.openDeferred.length, 1);
   assert.equal(vOk.manifest.pcbMode, 'standard');
+  assert.equal(vOk.manifest.pcbRouteMode, null);
   assert.equal(vOk.manifest.craftSummary, null);
   assert.ok(
     vOk.gate.warnings.some((w) => w.includes('PCB Master craft-score not attached')),
@@ -66,10 +67,11 @@ try {
     tier: 'verified',
     outDir: path.join(tmp, 'rel-master-missing'),
     audit: { counts: { blocker: 0, warning: 0 } },
-    ir: { meta: { name: 'demo', pcbMode: 'master' }, deferred: [], powerTree: { rails: [] } },
+    ir: { meta: { name: 'demo', pcbMode: 'master', pcbRouteMode: 'hybrid' }, deferred: [], powerTree: { rails: [] } },
     artifacts: [artOk],
   });
   assert.equal(vMasterMissing.staged, true);
+  assert.equal(vMasterMissing.manifest.pcbRouteMode, 'hybrid');
   assert.ok(vMasterMissing.gate.warnings.some((w) => w.includes('PCB mode is "master"')));
 
   const vStrictMissing = stageRelease({

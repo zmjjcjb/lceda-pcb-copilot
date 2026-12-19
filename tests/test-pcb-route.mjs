@@ -88,6 +88,27 @@ try {
   const js = buildPlanInvokeScript(plan, { signalLayerIds: report.signalLayerIds });
   assert.ok(new AsyncFunction('eda', js));
 
+  // 2b. Hybrid-mode safety: nets with locked copper/vias are skipped by default (unless skipLocked: false)
+  const lockedBoard = JSON.parse(JSON.stringify(rawBoard));
+  lockedBoard.copper.lines.push({ primitiveId: 'lk1', net: 'SIG_A', layer: 1, x1: 100, y1: 200, x2: 180, y2: 200, width: 6, locked: true });
+  const lockedModel = extractPcbModelFromBoardDump(lockedBoard, 'locked.json');
+  const lkRes = solveRouting(lockedModel, { stepMil: 10, passes: 6, widthMil: 6, clearanceMil: 6 });
+  assert.equal(lkRes.report.summary.skippedLockedNets, 1);
+  assert.deepEqual(lkRes.report.skippedLockedNets, ['SIG_A']);
+  assert.deepEqual(lkRes.plan.map((p) => p.net), ['SIG_B']);
+  assert.equal(lkRes.report.summary.routedNets, 1);
+
+  const lkAllow = solveRouting(lockedModel, { stepMil: 10, passes: 6, widthMil: 6, clearanceMil: 6, skipLocked: false });
+  assert.equal(lkAllow.report.summary.skippedLockedNets, 0);
+  assert.equal(lkAllow.report.summary.targetNets, 2);
+  assert.ok(lkAllow.report.limitations.some((l) => l.includes('--allow-locked')));
+
+  // Locked via also protects a net
+  lockedBoard.copper.vias.push({ primitiveId: 'lv1', net: 'SIG_B', x: 180, y: 400, holeDiameter: 12, diameter: 24, locked: true });
+  const lkViaRes = solveRouting(extractPcbModelFromBoardDump(lockedBoard, 'locked-via.json'), { stepMil: 10 });
+  assert.equal(lkViaRes.report.summary.skippedLockedNets, 2);
+  assert.equal(lkViaRes.report.summary.targetNets, 0);
+
   // 3. dsn-audit detects missing keepout & boundary & GND
   const dsnBad = path.join(tmpRoot, 'bad.dsn');
   fs.writeFileSync(dsnBad, '(pcb "test" (structure (layer TopLayer)) (network (net GND (pins U1-1))))\n');

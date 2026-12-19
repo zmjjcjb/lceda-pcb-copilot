@@ -6,7 +6,7 @@
  * Operates on a portable `design-ir.json` (zero external dependencies).
  *
  * Commands:
- *   init <dir> [--name <n>] [--quality balanced|quality] [--draw-mode hybrid|manual] [--pcb-mode standard|master] [--craft-profile balanced|hand-solder|smt-compact|exam]
+ *   init <dir> [--name <n>] [--quality balanced|quality] [--draw-mode hybrid|manual] [--pcb-mode standard|master] [--craft-profile balanced|hand-solder|smt-compact|exam] [--pcb-route-mode router|hybrid|manual]
  *   validate <design-ir.json> [--json] [--strict]
  *   power-tree <design-ir.json> [--json]
  *   kpi <design-ir.json> [--qty <N>] [--json]
@@ -29,6 +29,7 @@ export const VALID_PROVENANCE = new Set(['user', 'derived', 'datasheet', 'agent_
 export const VALID_MODULE_KINDS = new Set(['boardIntegrated', 'offboard', 'boardMating']);
 export const VALID_CONVERTER_TYPES = new Set(['buck', 'boost', 'buck-boost', 'ldo', 'direct', 'batt', 'usb', 'external']);
 export const VALID_PCB_MODES = new Set(['standard', 'master']);
+export const VALID_PCB_ROUTE_MODES = new Set(['router', 'hybrid', 'manual']);
 export const VALID_CRAFT_PROFILES = new Set(['balanced', 'hand-solder', 'smt-compact', 'exam']);
 
 function stableStringify(value) {
@@ -53,6 +54,7 @@ export function createSkeletonIr({
   drawMode = 'hybrid',
   pcbMode = null,
   craftProfile = 'balanced',
+  pcbRouteMode = null,
 } = {}) {
   return {
     schemaVersion: 1,
@@ -63,8 +65,9 @@ export function createSkeletonIr({
       ambientTempC: [0, 50],
       qualityTier,
       drawMode,
-      pcbMode, // 'standard' | 'master' | null (must ask user & proactively inform)
+      pcbMode, // 'standard' | 'master' | null (quality/craft axis; must ask user)
       craftProfile, // 'balanced' | 'hand-solder' | 'smt-compact' | 'exam'
+      pcbRouteMode, // 'router' | 'hybrid' | 'manual' | null (routing execution axis; must ask user)
       lifecycle: 'new', // new | bringup | revision | production
       frozenConstraints: {
         footprints: false,
@@ -98,6 +101,7 @@ export function createSkeletonIr({
       boardOutlineMm: null,
       rules: {},
       lockedComponents: [],
+      criticalNets: [], // routed carefully & locked first in hybrid mode (merged with diffPairs)
       diffPairs: [],
       netClasses: [],
       keepouts: [],
@@ -511,6 +515,19 @@ export function validateIr(ir) {
       );
     }
   }
+  if (ir.meta?.pcbRouteMode !== undefined && ir.meta?.pcbRouteMode !== null && ir.meta?.pcbRouteMode !== '') {
+    if (!VALID_PCB_ROUTE_MODES.has(ir.meta.pcbRouteMode)) {
+      errors.push(`Invalid meta.pcbRouteMode "${ir.meta.pcbRouteMode}" (expected "router", "hybrid", or "manual")`);
+    } else if (ir.meta.pcbRouteMode === 'manual') {
+      warnings.push(
+        'meta.pcbRouteMode is "manual" — AI hand-routing has a higher ceiling but is slower and uses more tokens; enforce 2-3 attempt per-net stop-loss and offline pcb route check before writing.',
+      );
+    }
+  } else {
+    warnings.push(
+      'meta.pcbRouteMode is not set — proactively inform the user about PCB routing methods: router (fast, low-token, high floor), hybrid (recommended: hand-route/lock critical nets + batch-route remaining), vs manual (AI hand-routing: higher ceiling, slower & higher token cost) and ask them to choose.',
+    );
+  }
 
   const modIds = new Set();
   const refBases = new Map();
@@ -698,7 +715,7 @@ if (isMain) {
     const cmd = positional[0];
     if (!cmd || flags.help) {
       console.log(`Usage:
-  node scripts/design-ledger.mjs init <dir> [--name <n>] [--quality balanced|quality] [--draw-mode hybrid|manual] [--pcb-mode standard|master] [--craft-profile balanced|hand-solder|smt-compact|exam]
+  node scripts/design-ledger.mjs init <dir> [--name <n>] [--quality balanced|quality] [--draw-mode hybrid|manual] [--pcb-mode standard|master] [--craft-profile balanced|hand-solder|smt-compact|exam] [--pcb-route-mode router|hybrid|manual]
   node scripts/design-ledger.mjs validate <design-ir.json> [--json] [--strict]
   node scripts/design-ledger.mjs power-tree <design-ir.json> [--json]
   node scripts/design-ledger.mjs kpi <design-ir.json> [--qty <N>] [--json]
@@ -717,11 +734,15 @@ if (isMain) {
       if (fs.existsSync(out)) throw new Error(`Already exists: ${out}`);
       const pcbMode = flags['pcb-mode'] || null;
       const craftProfile = flags['craft-profile'] || 'balanced';
+      const pcbRouteMode = flags['pcb-route-mode'] || null;
       if (pcbMode && !VALID_PCB_MODES.has(pcbMode)) {
         throw new Error(`Invalid --pcb-mode "${pcbMode}" (expected "standard" or "master")`);
       }
       if (!VALID_CRAFT_PROFILES.has(craftProfile)) {
         throw new Error(`Invalid --craft-profile "${craftProfile}" (expected one of: ${[...VALID_CRAFT_PROFILES].join(', ')})`);
+      }
+      if (pcbRouteMode && !VALID_PCB_ROUTE_MODES.has(pcbRouteMode)) {
+        throw new Error(`Invalid --pcb-route-mode "${pcbRouteMode}" (expected "router", "hybrid", or "manual")`);
       }
       const ir = createSkeletonIr({
         name: flags.name || path.basename(dir),
@@ -729,12 +750,16 @@ if (isMain) {
         drawMode: flags['draw-mode'] || 'hybrid',
         pcbMode,
         craftProfile,
+        pcbRouteMode,
       });
       syncWorkflowHashes(ir);
       saveIr(out, ir);
       console.log(`Initialized ${out}`);
       if (!pcbMode) {
         console.log('  [WARN] meta.pcbMode is unset — ask the user to choose standard (fast to DRC 0) vs master (6-dim craft/solderability/aesthetics score + 4 profiles).');
+      }
+      if (!pcbRouteMode) {
+        console.log('  [WARN] meta.pcbRouteMode is unset — ask the user to choose router (fast, low-token, high floor), hybrid (recommended: critical nets manual + remaining router), or manual (AI hand-routing, slower/higher token cost).');
       }
     } else if (cmd === 'validate') {
       const { ir } = loadIr(positional[1]);

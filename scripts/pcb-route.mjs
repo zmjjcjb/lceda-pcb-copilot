@@ -274,6 +274,7 @@ export function solveRouting(model, opts = {}) {
   const ignoreNets = new Set(Array.isArray(opts.ignoreNets) ? opts.ignoreNets : []);
   const requestedNets = Array.isArray(opts.nets) && opts.nets.length > 0 ? new Set(opts.nets) : null;
   const rerouteAll = Boolean(opts.rerouteAll);
+  const skipLocked = opts.skipLocked !== false;
 
   const limitations = [
     'Heuristic offline grid router; always run native JLCEDA Pro pcb drc after save -> doc reload -> pour-rebuild.',
@@ -322,6 +323,7 @@ export function solveRouting(model, opts = {}) {
   const padByRef = new Map(model.pads.map((p) => [p.ref, p]));
   const targetTasks = [];
   const targetNetSet = new Set();
+  const skippedLockedNets = [];
 
   for (const nc of conn) {
     if (nc.padCount < 2) continue;
@@ -367,10 +369,20 @@ export function solveRouting(model, opts = {}) {
     }
     const isPwr = isPowerNet(nc.net);
     const width = isPwr ? widthPower : widthSignal;
-    const existingLocked = model.copperLines.some((ln) => ln.net === nc.net && ln.locked);
-    if (rerouteAll && existingLocked) {
-      limitations.push(`Skipped locked net "${nc.net}" during --reroute-all.`);
+    const existingLocked =
+      model.copperLines.some((ln) => ln.net === nc.net && ln.locked) ||
+      model.vias.some((v) => v.net === nc.net && v.locked);
+    if (existingLocked && skipLocked) {
+      skippedLockedNets.push(nc.net);
+      limitations.push(
+        `Skipped locked net "${nc.net}" (contains locked copper/via; preserves hand-routed/critical net — unlock or pass --allow-locked to include).`,
+      );
       continue;
+    }
+    if (existingLocked) {
+      limitations.push(
+        `Net "${nc.net}" contains locked copper/via (--allow-locked); unlock before running easyeda pcb plan-apply.`,
+      );
     }
     targetNetSet.add(nc.net);
     for (let pi = 0; pi < pairs.length; pi += 1) {
@@ -994,19 +1006,21 @@ export function solveRouting(model, opts = {}) {
     source: model.file,
     layerMap: layerMapStr,
     signalLayerIds,
-    parameters: { stepMil: step, widthSignal, widthPower, clearanceMil: clearance, viaDrillMil: viaDrill, viaOdMil: viaOd, viaCost, passesUsed, maxPasses, conservativeOval, preferHv, protectBottom },
+    parameters: { stepMil: step, widthSignal, widthPower, clearanceMil: clearance, viaDrillMil: viaDrill, viaOdMil: viaOd, viaCost, passesUsed, maxPasses, conservativeOval, preferHv, protectBottom, skipLocked },
     grid: { nx, ny, numLayers, totalCells },
     summary: {
       targetNets: plan.length,
       targetBridges: targetTasks.length,
       routedNets,
       failedNets,
+      skippedLockedNets: skippedLockedNets.length,
       newLines: totalNewLines,
       newVias: totalNewVias,
       newLengthMm: round3(totalLengthMil * MM_PER_MIL),
       oblongEllipsePads: model.pads.filter((p) => p.isOblongEllipse).length,
     },
     failedNetNames: plan.filter((p) => p.failed).map((p) => p.net),
+    skippedLockedNets,
     limitations,
   };
   return { plan, report };
@@ -1241,7 +1255,7 @@ export function convertSesToPlan(sesPath, { layerNameToIndex = {} } = {}) {
 function parseArgs(argv) {
   const positional = [];
   const flags = {};
-  const boolFlags = new Set(['json', 'help', 'include-gnd', 'reroute-all', 'conservative-oval', 'strict', 'no-prefer-hv', 'no-protect-bottom']);
+  const boolFlags = new Set(['json', 'help', 'include-gnd', 'reroute-all', 'allow-locked', 'conservative-oval', 'strict', 'no-prefer-hv', 'no-protect-bottom']);
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a.startsWith('--')) {
@@ -1266,9 +1280,11 @@ function printUsage() {
   node scripts/pcb-route.mjs ses-to-plan <file.ses> --out <plan.json> [--layer-map "F.Cu=0,B.Cu=1"] [--json]
 
 Solve options:
-  --nets A,B,C            Only route listed nets (default: all unrouted non-GND nets)
-  --ignore-nets X,Y       Skip listed nets
-  --include-gnd           Include GND-like nets (excluded by default; prefer pour + stitch vias)
+  --nets A,B,C                     Only route listed nets (default: all unrouted non-GND nets)
+  --ignore-nets X,Y                Skip listed nets
+  --skip-critical-from <ir.json>   Skip pcb.criticalNets & pcb.diffPairs from design-ir.json (for hybrid mode)
+  --allow-locked                   Include nets with locked copper/vias (skipped by default so plan-apply stays safe)
+  --include-gnd                    Include GND-like nets (excluded by default; prefer pour + stitch vias)
   --reroute-all           Reroute target nets from scratch (default: bridge unrouted islands only)
   --layers 1,2            Comma-separated EasyEDA copper layer IDs (default: all enabled non-plane layers)
   --step-mil <N>          Grid step in mil (default 10; auto-widens if grid exceeds budget)
@@ -1305,12 +1321,29 @@ if (isMain) {
       }
     } else if (cmd === 'solve') {
       if (!positional[1] || !flags.out) throw new Error('Usage: solve <input> --out <plan.json>');
+      const ignoreList = flags['ignore-nets'] ? flags['ignore-nets'].split(',').map((s) => s.trim()).filter(Boolean) : [];
+      const ignoredCriticalNets = [];
+      if (flags['skip-critical-from']) {
+        const irPath = path.resolve(flags['skip-critical-from']);
+        if (!fs.existsSync(irPath)) throw new Error(`IR file not found: ${irPath}`);
+        const ir = JSON.parse(fs.readFileSync(irPath, 'utf8').replace(/^\uFEFF/, ''));
+        const pcb = ir?.pcb || {};
+        for (const n of pcb.criticalNets || []) {
+          if (typeof n === 'string' && n.trim()) ignoredCriticalNets.push(n.trim());
+        }
+        for (const dp of pcb.diffPairs || []) {
+          if (typeof dp?.positive === 'string' && dp.positive.trim()) ignoredCriticalNets.push(dp.positive.trim());
+          if (typeof dp?.negative === 'string' && dp.negative.trim()) ignoredCriticalNets.push(dp.negative.trim());
+        }
+      }
+      const mergedIgnore = [...new Set([...ignoreList, ...ignoredCriticalNets])];
       const model = loadPcbModel(positional[1]);
       const { plan, report } = solveRouting(model, {
         nets: flags.nets ? flags.nets.split(',').map((s) => s.trim()).filter(Boolean) : undefined,
-        ignoreNets: flags['ignore-nets'] ? flags['ignore-nets'].split(',').map((s) => s.trim()).filter(Boolean) : undefined,
+        ignoreNets: mergedIgnore.length > 0 ? mergedIgnore : undefined,
         includeGnd: Boolean(flags['include-gnd']),
         rerouteAll: Boolean(flags['reroute-all']),
+        skipLocked: !flags['allow-locked'],
         layers: flags.layers ? flags.layers.split(',').map((s) => Number(s.trim())).filter(Number.isFinite) : undefined,
         stepMil: flags['step-mil'] ? Number(flags['step-mil']) : undefined,
         widthMil: flags['width-mil'] ? Number(flags['width-mil']) : undefined,
@@ -1323,6 +1356,9 @@ if (isMain) {
         preferHv: !flags['no-prefer-hv'],
         protectBottom: !flags['no-protect-bottom'],
       });
+      if (ignoredCriticalNets.length > 0) {
+        report.ignoredCriticalNets = [...new Set(ignoredCriticalNets)].sort();
+      }
       const absOut = path.resolve(flags.out);
       fs.mkdirSync(path.dirname(absOut), { recursive: true });
       fs.writeFileSync(absOut, `${JSON.stringify(plan, null, 2)}\n`, 'utf8');
@@ -1341,6 +1377,8 @@ if (isMain) {
         console.log(`Routed ${report.summary.routedNets}/${report.summary.targetNets} net(s) (failed=${report.summary.failedNets}, newLines=${report.summary.newLines}, newVias=${report.summary.newVias}, newLen=${report.summary.newLengthMm} mm, step=${report.parameters.stepMil} mil, passes=${report.parameters.passesUsed})`);
         console.log(`  Plan:      ${absOut}`);
         console.log(`  Layer map: --layer-map "${report.layerMap}"`);
+        if (report.skippedLockedNets?.length > 0) console.log(`  Locked:    skipped ${report.skippedLockedNets.join(', ')}`);
+        if (report.ignoredCriticalNets?.length > 0) console.log(`  Critical:  ignored ${report.ignoredCriticalNets.join(', ')}`);
         if (report.failedNetNames.length > 0) console.log(`  Failed:    ${report.failedNetNames.join(', ')}`);
       }
       if (report.summary.failedNets > 0) process.exitCode = 2;

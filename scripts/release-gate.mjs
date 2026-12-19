@@ -169,6 +169,7 @@ export function stageRelease({
     warnings: gate.warnings,
     openDeferred: gate.openDeferred.map((d) => ({ id: d.id, category: d.category, summary: d.summary })),
     pcbMode: ir?.meta?.pcbMode || (craft ? 'master' : 'standard'),
+    pcbRouteMode: ir?.meta?.pcbRouteMode || null,
     craftSummary: craft
       ? {
           profile: craft.profile,

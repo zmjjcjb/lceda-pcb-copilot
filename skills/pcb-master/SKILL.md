@@ -15,7 +15,7 @@ description: >-
 
 Elevate a JLCEDA Pro PCB from **"DRC 0 / barely works"** to **senior-engineer craftsmanship**: low-inductance return paths, easy hand-soldering & rework, intuitive human ergonomics, and clean "5-second test" visuals.
 
-This skill powers **`master`（大师模式）**, distinct from **`standard`（标准模式）** (fast path to DRC 0). Users can opt into `master` mode during Stage 1/Stage 5, or switch over from `standard` mode at any time (including a one-shot `pcb-craft-score.mjs` check right before ordering).
+This skill powers **`master`（大师模式）**, distinct from **`standard`（标准模式）** (fast path to DRC 0). It is **orthogonal** to the routing execution method `meta.pcbRouteMode` (`router` / `hybrid` / `manual`): `master` + `hybrid` (hand-route & lock critical nets, batch-route the rest, then polish) is the recommended daily default; `master` + `manual` maximizes aesthetics at higher time/token cost (always enforce the 2–3 attempt per-net stop-loss). Users can switch from `standard` to `master` at any time, including a one-shot `pcb-craft-score.mjs` check right before ordering.
 
 > **Honest Scope**: This skill combines deterministic geometry scoring (`pcb-craft-score.mjs`), curated domain doctrine ([master-craftsmanship.md](../pcb-layout/references/master-craftsmanship.md)), aesthetic-biased routing (`pcb-route.mjs`), and the dedicated `pcb-master` specialist subagent ([agents/pcb-master.md](../../agents/pcb-master.md)). It does **not** replace native JLCEDA Pro DRC or the strictly read-only `pcb-auditor` release gate.
 
@@ -50,10 +50,10 @@ node <PLUGIN_DIR>/scripts/pcb-render-svg.mjs <projectDir> \
 ## 3. Delegate Deep Critique or Polish to `pcb-master`
 
 When optimizing a real board, read [master-craftsmanship.md](../pcb-layout/references/master-craftsmanship.md) and invoke the `pcb-master` subagent (or execute its iterative loop directly):
-1. `pcb-trials.mjs begin-round <projectDir> --mode master --profile <profile> --note "Master polish round"`
+1. `pcb-trials.mjs begin-round <projectDir> --mode master --route-mode <router|hybrid|manual> --profile <profile> --note "Master polish round"`
 2. Fix hard blockers and `P0 → P6` before `P7` cosmetics (consult the 7 conflict resolutions in `master-craftsmanship.md` §1).
 3. When using `easyeda-agent`, pair `pcb-craft-score.mjs` with `easyeda pcb layout-score --all`, `pcb check`, `neckdown-plan`, `teardrop-plan` (exclude RF/XTAL, then repour!), `beautify`, `via-stitch`, and `silk-plan`.
 4. When routing via `pcb-route.mjs solve`, note it enables H/V orthogonal layer bias, 2L bottom-GND protection, bend/staircase-jog penalties, and straight centerline rectangular SMD pad exits by default (override with `--no-prefer-hv` / `--no-protect-bottom` only if needed).
-5. Record each attempt with `pcb-trials.mjs record <projectDir> --label <tag> --mode master --profile <profile> --drc <drc.json>` so `list` compares `breaks`, `vias`, `lengthMm`, `DRC`, and `craftScore` side by side.
+5. Record each attempt with `pcb-trials.mjs record <projectDir> --label <tag> --mode master --route-mode <router|hybrid|manual> --profile <profile> --drc <drc.json>` so `list` compares `breaks`, `vias`, `lengthMm`, `DRC`, and `craftScore` side by side.
 6. Run the **20-Second Master Visual Inspection Card** (`master-craftsmanship.md` §8) on exported top/bottom PCB PNGs via `read_file`.
 7. Inject `--craft <projectDir>/review/craft-score.json` into `generate-reports.mjs` and `release-gate.mjs` so the design report and release manifest capture the final grade and remaining trade-offs, then hand off to read-only `pcb-auditor` before fabrication.

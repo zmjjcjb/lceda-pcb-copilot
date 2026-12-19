@@ -25,6 +25,15 @@ import { loadPcbModel, round2, round3 } from './pcb-model.mjs';
 
 const VALID_STATUSES = new Set(['tentative', 'candidate', 'adopted', 'superseded', 'discarded']);
 const VALID_MODES = new Set(['standard', 'master']);
+const VALID_ROUTE_MODES = new Set(['router', 'hybrid', 'manual']);
+
+function normalizeRouteMode(routeMode, fallback = null) {
+  if (routeMode === null || routeMode === undefined || routeMode === '') return fallback;
+  if (!VALID_ROUTE_MODES.has(routeMode)) {
+    throw new Error(`Invalid routeMode "${routeMode}" (expected "router", "hybrid", or "manual")`);
+  }
+  return routeMode;
+}
 
 function resolveModeAndProfile({ mode = null, profile = null, noCraft = false, fallbackMode = 'standard', fallbackProfile = null } = {}) {
   if (mode !== null && mode !== undefined && mode !== '' && !VALID_MODES.has(mode)) {
@@ -137,8 +146,9 @@ function fmtDelta(n, suffix = '') {
   return `${n > 0 ? '+' : ''}${n}${suffix}`;
 }
 
-export function beginRound(rawPath, { note = '', mode = null, profile = null, noCraft = false, store, cpStore, drcPath } = {}) {
+export function beginRound(rawPath, { note = '', mode = null, routeMode = null, profile = null, noCraft = false, store, cpStore, drcPath } = {}) {
   const { effMode, effProfile } = resolveModeAndProfile({ mode, profile, noCraft });
+  const effRouteMode = normalizeRouteMode(routeMode, null);
   const proj = resolveProject(rawPath);
   const ledgerPath = defaultLedgerPath(proj, store);
   const ledger = loadLedger(ledgerPath, proj);
@@ -151,6 +161,7 @@ export function beginRound(rawPath, { note = '', mode = null, profile = null, no
     status: 'active',
     note,
     mode: effMode,
+    routeMode: effRouteMode,
     profile: effProfile,
     baseCheckpointId: cp.id,
     baseline,
@@ -175,11 +186,12 @@ function getTargetRound(ledger, roundNo) {
 
 export function recordTrial(
   rawPath,
-  { label = 'trial', engine = 'manual', status = 'tentative', note = '', mode = null, profile = null, noCraft = false, roundNo, store, cpStore, drcPath } = {},
+  { label = 'trial', engine = 'manual', status = 'tentative', note = '', mode = null, routeMode = null, profile = null, noCraft = false, roundNo, store, cpStore, drcPath } = {},
 ) {
   if (!VALID_STATUSES.has(status)) {
     throw new Error(`Invalid status "${status}" (expected one of: ${[...VALID_STATUSES].join(', ')})`);
   }
+  const parsedRouteMode = normalizeRouteMode(routeMode, null);
   const proj = resolveProject(rawPath);
   const ledgerPath = defaultLedgerPath(proj, store);
   const ledger = loadLedger(ledgerPath, proj);
@@ -194,6 +206,7 @@ export function recordTrial(
       status: 'active',
       note: 'Auto-created round on first trial record',
       mode: init.effMode,
+      routeMode: parsedRouteMode,
       profile: init.effProfile,
       baseCheckpointId: baseCp.id,
       baseline: measurePcb(proj.input, drcPath, init.effProfile),
@@ -221,6 +234,7 @@ export function recordTrial(
     seq,
     label,
     engine,
+    routeMode: parsedRouteMode || round.routeMode || null,
     status,
     note,
     createdAt: new Date().toISOString(),
@@ -320,8 +334,9 @@ export function formatTrialsMarkdown(data) {
     const b = r.baseline || {};
     const rMode = r.mode || (r.profile ? 'master' : 'standard');
     const modeTag = rMode === 'master' && r.profile ? `master/${r.profile}` : rMode;
+    const routeTag = r.routeMode ? ` · ${r.routeMode}` : '';
     const baseCraft = b.craft ? ` | 工艺分=${b.craft.score} (${b.craft.rawGrade})` : '';
-    lines.push(`## Round ${r.round} (${r.status} · ${modeTag})${r.adoptedTrialId ? ` — 已采用 \`${r.adoptedTrialId}\`` : ''}`);
+    lines.push(`## Round ${r.round} (${r.status} · ${modeTag}${routeTag})${r.adoptedTrialId ? ` — 已采用 \`${r.adoptedTrialId}\`` : ''}`);
     if (r.note) lines.push(`> ${r.note}`);
     lines.push(
       `- **基线快照**: \`${r.baseCheckpointId}\` | 断点=${b.unroutedBreaks ?? '—'} | 过孔=${b.viaCount ?? '—'} | 线长=${b.totalTraceLengthMm ?? '—'} mm${baseCraft} | Audit Blockers=${b.auditBlockers ?? '—'}`,
@@ -338,16 +353,25 @@ export function formatTrialsMarkdown(data) {
         const drcText = m.drc ? (m.drc.passed ? 'DRC PASS' : `DRC ${m.drc.total} err`) : `B:${m.auditBlockers ?? '—'} W:${m.auditWarnings ?? '—'}`;
         const craftText = m.craft ? `${m.craft.score} (${m.craft.rawGrade})` : '—';
         const mark = t.status === 'adopted' ? '**adopted**' : t.status;
+        const engineCell = t.routeMode ? `\`${t.engine}\` (${t.routeMode})` : `\`${t.engine}\``;
         lines.push(
-          `| \`${t.id}\` | ${t.label} | \`${t.engine}\` | ${mark} | ${m.unroutedBreaks ?? '—'} (${fmtDelta(d.breaks)}) | ${m.viaCount ?? '—'} (${fmtDelta(d.vias)}) | ${round2(m.totalTraceLengthMm)} (${fmtDelta(round2(d.lengthMm))}) | ${craftText} | ${drcText} | ${t.note || ''} |`,
+          `| \`${t.id}\` | ${t.label} | ${engineCell} | ${mark} | ${m.unroutedBreaks ?? '—'} (${fmtDelta(d.breaks)}) | ${m.viaCount ?? '—'} (${fmtDelta(d.vias)}) | ${round2(m.totalTraceLengthMm)} (${fmtDelta(round2(d.lengthMm))}) | ${craftText} | ${drcText} | ${t.note || ''} |`,
         );
       }
     }
+    const hints = [];
     if (rMode !== 'master' && !(r.trials || []).some((t) => t.metrics?.craft)) {
-      lines.push('');
-      lines.push(
+      hints.push(
         '> 提示：本轮为标准模式，未开启 6 维工艺评分；可加 `--mode master --profile balanced|hand-solder|smt-compact|exam` 启用 PCB 大师模式评分。',
       );
+    }
+    if (!r.routeMode && !(r.trials || []).some((t) => t.routeMode)) {
+      hints.push(
+        '> 提示：本轮未标记布线画法（`--route-mode router|hybrid|manual`）；可选 `router`（布线器：快/省 token/下限高）、`hybrid`（推荐：关键网手绘锁定 + 其余布线器）或 `manual`（AI 手绘：上限高/慢且耗 token）。',
+      );
+    }
+    if (hints.length > 0) {
+      lines.push('', ...hints);
     }
     lines.push('');
   }
@@ -376,8 +400,8 @@ function parseArgs(argv) {
 
 function printUsage() {
   console.log(`Usage:
-  node scripts/pcb-trials.mjs begin-round <project> [--note "..."] [--mode standard|master] [--profile balanced|hand-solder|smt-compact|exam] [--no-craft] [--drc drc.json] [--json]
-  node scripts/pcb-trials.mjs record <project> --label <tag> [--engine easyeda-solve|pcb-route|freerouting|official|manual] [--status tentative|candidate] [--mode standard|master] [--profile <name>] [--no-craft] [--drc drc.json] [--note "..."] [--round N] [--json]
+  node scripts/pcb-trials.mjs begin-round <project> [--note "..."] [--mode standard|master] [--route-mode router|hybrid|manual] [--profile balanced|hand-solder|smt-compact|exam] [--no-craft] [--drc drc.json] [--json]
+  node scripts/pcb-trials.mjs record <project> --label <tag> [--engine easyeda-solve|pcb-route|freerouting|official|manual] [--status tentative|candidate] [--mode standard|master] [--route-mode router|hybrid|manual] [--profile <name>] [--no-craft] [--drc drc.json] [--note "..."] [--round N] [--json]
   node scripts/pcb-trials.mjs list <project> [--round N] [--json]
   node scripts/pcb-trials.mjs adopt <project> <trialId> [--confirm] [--json]
   node scripts/pcb-trials.mjs discard <project> <trialId> [--reason "..."] [--json]
@@ -400,6 +424,7 @@ if (isMain) {
       roundNo: flags.round !== undefined ? Number(flags.round) : undefined,
       drcPath: flags.drc,
       mode: flags.mode || null,
+      routeMode: flags['route-mode'] || null,
       profile: flags.profile || null,
       noCraft: Boolean(flags['no-craft']),
     };

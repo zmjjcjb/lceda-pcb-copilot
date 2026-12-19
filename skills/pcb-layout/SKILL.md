@@ -22,10 +22,11 @@ Optimize placement, route incrementally with trial checkpoints, work around the 
 
 ---
 
-## 0. Choose PCB Mode (Mandatory Reminder)
+## 0. Choose PCB Quality Mode & Routing Method (Mandatory Reminder)
 
-**Never silently skip `master` mode without informing the user it exists.** If `design-ir.json` `meta.pcbMode` is unset (or the user has not chosen in this session), briefly present both modes and ask before editing:
+**Never silently skip `master` mode or pick a routing method without explaining speed/token trade-offs.** If `design-ir.json` `meta.pcbMode` or `meta.pcbRouteMode` is unset (or not confirmed in this session), present **both orthogonal axes** and ask before editing:
 
+### Axis A — Quality / Craft Mode (`meta.pcbMode`)
 | Mode | Goal | When to Choose |
 |---|---|---|
 | **`standard`（标准模式）** | Fast path to functional connectivity, basic DFM/EMC, and DRC 0 (still retains `pcb-route.mjs` aesthetic bias & `eprj3-audit.mjs`; no forced multi-round polish) | Quick bring-up prototype or user asks for fastest route to DRC 0 |
@@ -33,17 +34,26 @@ Optimize placement, route incrementally with trial checkpoints, work around the 
 
 For `master` mode, also confirm the craft profile: `balanced` *(default)*, `hand-solder`, `smt-compact`, or `exam`.
 
+### Axis B — Routing Execution Method (`meta.pcbRouteMode`)
+| Method | Speed / Token | Floor / Ceiling | How It Runs |
+|---|---|---|---|
+| **`router`（布线器）** | **Fast, low token** | **High floor** (deterministic clearance), lower custom aesthetics | Batch-solve unrouted non-GND nets (`pcb-route.mjs solve` / `easyeda pcb route solve`), preview SVG, then `plan-apply` |
+| **`hybrid`（混合，推荐）** | Medium-fast (~70–80% fewer tokens than `manual`) | **Balanced floor + high ceiling** | Hand-route/precision-route critical nets (~15–20%) & **lock** them first, then batch-route remaining nets via `pcb-route.mjs solve --skip-critical-from design-ir.json` |
+| **`manual`（AI 手绘）** | **Slow, high token** | **Highest ceiling**, less predictable floor | AI plans corridors & writes `pcb track` / `pcb via` net-by-net; **requires** 2–3 attempt per-net stop-loss & offline `pcb route check` |
+
+**Common combinations**: `standard` + `router` (fastest/cheapest bring-up) · `master` + `hybrid` (best daily default) · `master` + `manual` (showcase/exam boards, with stop-loss).
+
 ---
 
 ## 1. Snapshot, Baseline & Constraint Plan
 
 1. **Start an optimization round** (automatically takes a baseline checkpoint outside `.eprj3` in sibling `.lceda-checkpoints/` and records baseline breaks/vias/length/blockers):
    ```bash
-   # Standard mode (fast path; prints a reminder about master craft scoring in list/export-md)
-   node <PLUGIN_DIR>/scripts/pcb-trials.mjs begin-round <projectDir> --mode standard --note "Initial layout & routing round"
+   # Standard + router (fast, low-token; prints reminder about master craft scoring in list/export-md)
+   node <PLUGIN_DIR>/scripts/pcb-trials.mjs begin-round <projectDir> --mode standard --route-mode router --note "Initial layout & routing round"
 
-   # Master mode (tracks 6-dim craft score per trial; --mode master defaults to --profile balanced; add --no-craft to skip scoring)
-   node <PLUGIN_DIR>/scripts/pcb-trials.mjs begin-round <projectDir> --mode master --profile balanced --note "Master layout & routing round"
+   # Master + hybrid (tracks 6-dim craft score per trial; --mode master defaults to --profile balanced; add --no-craft to skip scoring)
+   node <PLUGIN_DIR>/scripts/pcb-trials.mjs begin-round <projectDir> --mode master --route-mode hybrid --profile balanced --note "Master layout & routing round"
    ```
 2. **Validate declarative PCB constraints** (if `design-ir.json` includes a `pcb` block):
    ```bash
@@ -82,6 +92,22 @@ Always route in strict priority order:
 5. Differential pairs (match skew within spec, e.g. `≤ 50 mil` for USB; stop after 2 attempts and defer if blocked).
 6. Remaining signals (incremental: only route nets in `Connection Error`; never wipe the whole board).
 
+### Executing by `pcbRouteMode` (`router` / `hybrid` / `manual`)
+
+- **`router`（布线器）**: Run `pcb-route.mjs solve` (or `normalize-board` + `easyeda pcb route solve` for single pairs), preview via `pcb-render-svg.mjs --plan`, then `plan-apply --dry-run` → apply.
+- **`hybrid`（混合 — 关键网锁定 + 其余批量布）**:
+  1. Route steps 1–5 (diff-pairs, fanout, power trunks, Buck hot-loop, decoupling, crystal, and any `pcb.criticalNets`) carefully using `route-critical` / `pcb route solve` / `pcb track` + `via`, then **lock** those nets' tracks/vias so `plan-apply` and rip-up never disturb them.
+  2. Batch-route all remaining unrouted non-GND signals — `pcb-route.mjs solve` **automatically skips** nets containing locked copper/vias (pass `--allow-locked` only after unlocking), and `--skip-critical-from` also protects declared `pcb.criticalNets` & `pcb.diffPairs`:
+     ```bash
+     node <PLUGIN_DIR>/scripts/pcb-route.mjs solve <projectDir> \
+       --skip-critical-from <projectDir>/design-ir.json \
+       --out <projectDir>/review/plan.json --step-mil 10
+     ```
+- **`manual`（AI 手绘 — 强制护栏）**:
+  1. Remind the user up front that AI hand-routing is significantly slower and consumes more tokens than `router` / `hybrid`.
+  2. **Per-net stop-loss (2–3 attempts)**: If a single net fails or causes new DRC clearance conflicts after 2–3 hand-route attempts, **stop** retrying blind coordinates — either adjust placement to open a channel or delegate that net to `pcb-route.mjs solve --nets <NET>` / `easyeda pcb route solve`.
+  3. **Offline pre-check before writing**: Verify proposed polylines/vias with `easyeda pcb route check` (or `pcb-render-svg.mjs`) before committing bulk `pcb track` / `pcb via` edits, minimizing slow `save → reload → DRC` cycles.
+
 ### Choosing the Routing Engine
 
 | Situation | Recommended Engine | Command |
@@ -115,7 +141,7 @@ After each tentative routing attempt, save → reload → DRC, then record a tri
 easyeda pcb save
 easyeda doc reload
 easyeda pcb drc --json > <projectDir>/review/drc-t1.json
-node <PLUGIN_DIR>/scripts/pcb-trials.mjs record <projectDir> --label t1-astar --engine pcb-route --status tentative --drc <projectDir>/review/drc-t1.json
+node <PLUGIN_DIR>/scripts/pcb-trials.mjs record <projectDir> --label t1-astar --engine pcb-route --route-mode hybrid --status tentative --drc <projectDir>/review/drc-t1.json
 ```
 
 Compare trials across the round (`本轮记录` — breaks, vias, total trace length, DRC/Blockers):

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compilePcbPlan, validatePcbSpec } from '../scripts/pcb-plan.mjs';
+import { collectCriticalNets, compilePcbPlan, validatePcbSpec } from '../scripts/pcb-plan.mjs';
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,5 +42,41 @@ assert.ok(vBad.errors.some((e) => e.includes('identical')));
 assert.ok(vBad.errors.some((e) => e.includes('BOGUS')));
 assert.ok(vBad.warnings.some((w) => w.includes('100x100')));
 assert.throws(() => compilePcbPlan(bad), /Invalid PCB spec/);
+
+// 3. collectCriticalNets & routeMode-specific CLI plan comments
+const critIr = {
+  meta: { name: 'dual-axis', pcbMode: 'master', craftProfile: 'hand-solder', pcbRouteMode: 'hybrid' },
+  pcb: {
+    stackup: { layers: 2 },
+    boardOutlineMm: { width: 40, height: 30 },
+    criticalNets: ['VBUS', 'SW_NODE', 'USB_DP'],
+    diffPairs: [{ name: 'USB', positive: 'USB_DP', negative: 'USB_DM' }],
+  },
+};
+assert.deepEqual(collectCriticalNets(critIr.pcb), ['SW_NODE', 'USB_DM', 'USB_DP', 'VBUS']);
+const cHybrid = compilePcbPlan(critIr);
+assert.ok(cHybrid.cliScript.includes('pcbMode=master (hand-solder) | pcbRouteMode=hybrid'));
+assert.ok(cHybrid.cliScript.includes('--skip-critical-from'));
+assert.ok(cHybrid.cliScript.includes('SW_NODE, USB_DM, USB_DP, VBUS'));
+assert.ok(!/easyeda pcb autoroute\b/.test(cHybrid.cliScript));
+
+const cRouter = compilePcbPlan({ ...critIr, meta: { ...critIr.meta, pcbRouteMode: 'router' } });
+assert.ok(cRouter.cliScript.includes('[router] Fast, low-token'));
+assert.ok(!cRouter.cliScript.includes('--skip-critical-from'));
+
+const cManual = compilePcbPlan({ ...critIr, meta: { ...critIr.meta, pcbRouteMode: 'manual' } });
+assert.ok(cManual.cliScript.includes('[manual] AI hand-routing'));
+assert.ok(cManual.cliScript.includes('2-3 failed'));
+assert.ok(cManual.cliScript.includes('route check'));
+
+assert.throws(
+  () => compilePcbPlan({ ...critIr, meta: { ...critIr.meta, pcbRouteMode: 'bogus' } }),
+  /Invalid meta.pcbRouteMode/,
+);
+const vBadCrit = validatePcbSpec({ pcb: { stackup: { layers: 2 }, criticalNets: ['VBUS', '', 'VBUS'] } });
+assert.equal(vBadCrit.ok, false);
+assert.ok(vBadCrit.warnings.some((w) => w.includes('Duplicate net "VBUS"')));
+const vBadCritType = validatePcbSpec({ pcb: { stackup: { layers: 2 }, criticalNets: 'VBUS' } });
+assert.equal(vBadCritType.ok, false);
 
 console.log('ALL_PCB_PLAN_TESTS_PASSED', { exampleWarnings: vOk.warnings.length, badErrors: vBad.errors.length });
