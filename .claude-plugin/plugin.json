@@ -1,0 +1,14 @@
+{
+  "name": "lceda-pcb-copilot",
+  "version": "2.0.0",
+  "description": "Six-stage interactive AI PCB design workspace, offline HTML supervision studio, deterministic auditor, ELLIPSE-native router, and modular skills for JLCEDA Pro.",
+  "author": {
+    "name": "zmjjcjb",
+    "url": "https://github.com/zmjjcjb"
+  },
+  "homepage": "https://github.com/zmjjcjb/lceda-pcb-copilot",
+  "repository": "https://github.com/zmjjcjb/lceda-pcb-copilot",
+  "license": "MIT",
+  "skills": "./skills/",
+  "agents": "./agents/"
+}

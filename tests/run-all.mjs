@@ -21,6 +21,8 @@ const suite = [
   'test-pcb-render-svg.mjs',
   'test-pcb-plan.mjs',
   'test-pcb-craft-score.mjs',
+  'test-project-manager.mjs',
+  'test-studio-server.mjs',
 ];
 
 let failed = 0;

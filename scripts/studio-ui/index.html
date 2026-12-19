@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PCB Copilot Studio · JLCEDA Pro</title>
+  <link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-home" class="brand-btn" type="button" title="返回工程大厅">
+          <span class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="16" height="16" rx="2" />
+              <rect x="9" y="9" width="6" height="6" />
+              <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>PCB Copilot Studio</strong>
+            <span class="brand-ver">v2.0</span>
+          </span>
+        </button>
+        <div class="project-picker-wrap">
+          <select id="project-select" class="select-ctrl" aria-label="切换工程"></select>
+        </div>
+        <div id="mode-pills" class="pill-row"></div>
+      </div>
+      <div class="topbar-right">
+        <span id="live-pill" class="pill live-pill" title="实时同步状态"><span class="dot"></span><span id="live-text">连接中</span></span>
+        <button id="btn-refresh" class="btn btn-sm" type="button" title="立即重新拉取工程状态">刷新</button>
+        <button id="btn-render" class="btn btn-sm" type="button" title="重新离线渲染 SVG 预览">渲染预览</button>
+        <button id="btn-export-html" class="btn btn-sm" type="button" title="下载单文件离线 HTML 快照">导出 HTML</button>
+        <button id="btn-theme" class="btn btn-sm" type="button" title="切换界面明暗主题">主题</button>
+        <button id="btn-shutdown" class="btn btn-sm btn-danger-ghost" type="button" title="停止本地 Studio 服务">退出</button>
+      </div>
+    </header>
+
+    <!-- Workspace Hub (no project selected) -->
+    <main id="hub-view" class="hub-view hidden"></main>
+
+    <!-- Active Project Workbench -->
+    <div id="workspace-view" class="workspace-view hidden">
+      <aside class="sidebar">
+        <div class="sidebar-section">
+          <div class="sidebar-label">六阶段进度</div>
+          <ol id="stage-stepper" class="stage-stepper"></ol>
+        </div>
+        <nav class="sidebar-nav" aria-label="工作台视图">
+          <button class="nav-item active" data-tab="overview" type="button"><span>总览与监督</span><span class="badge hidden" data-badge="overview"></span></button>
+          <button class="nav-item" data-tab="confirm" type="button"><span>待我确认</span><span class="badge badge-warn hidden" data-badge="confirm"></span></button>
+          <button class="nav-item" data-tab="bom" type="button"><span>方案与 BOM</span><span class="badge hidden" data-badge="bom"></span></button>
+          <button class="nav-item" data-tab="schematic" type="button"><span>原理图预览</span><span class="badge badge-warn hidden" data-badge="schematic"></span></button>
+          <button class="nav-item" data-tab="pcb" type="button"><span>PCB 与工艺</span><span class="badge badge-warn hidden" data-badge="pcb"></span></button>
+          <button class="nav-item" data-tab="audit" type="button"><span>审查与试布</span><span class="badge badge-danger hidden" data-badge="audit"></span></button>
+          <button class="nav-item" data-tab="docs" type="button"><span>报告与导出</span><span class="badge hidden" data-badge="docs"></span></button>
+        </nav>
+        <div class="sidebar-footer">
+          <div class="sidebar-label">工作台记录</div>
+          <div id="mini-events" class="mini-events"></div>
+        </div>
+      </aside>
+      <main id="main-content" class="main-content"></main>
+    </div>
+  </div>
+
+  <!-- Toast & Modal -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-box" class="modal-box" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3 id="modal-title"></h3>
+        <button id="modal-close" class="icon-btn" type="button" aria-label="关闭">&times;</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-foot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>

@@ -1,13 +1,31 @@
 # Machine-local generated MCP config
 mcp_config.json
 mcp_config.json.bak
+.mcp.json
+.mcp.json.bak
 
-# Secrets & caches
+# Local IDE / agent settings (keep .claude-plugin/ tracked)
+.claude/
+.vscode/
+.idea/
+
+# User hardware projects workspace (keep projects/README.md tracked)
+projects/*
+!projects/README.md
+
+# Runtime locks, logs & caches
 *.token
 .env
 .env.*
 micu-cache/
+.studio-hub.lock.json
+.studio-hub.log
+*.lock
+*.log
 *.tmp
+*.bak
+.lceda-checkpoints/
+.lceda-trials/
 
 # Dependencies & OS files
 node_modules/

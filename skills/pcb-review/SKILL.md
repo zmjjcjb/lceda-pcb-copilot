@@ -39,6 +39,7 @@ Perform a skeptical, evidence-backed design review **without mutating** the user
        --profile balanced --json --out <projectDir>/review/craft-score.json
      ```
    - **`standard` mode**: you may omit `pcb-craft-score.mjs` if the user only asked for a fast DRC/functional review, **but you must explicitly remind the user** in your final summary that the optional `pcb-master` / `pcb-craft-score.mjs` 6-dim craftsmanship check exists (with 4 profiles: `balanced`, `hand-solder`, `smt-compact`, `exam`).
+   - **Workspace Studio note**: Inside a v2.0 `projects/<proj>/` workspace, write audit outputs to `audit/eprj3-audit.json` and `audit/craft-score.json` (instead of `review/`) so PCB Copilot Studio (`scripts/studio-server.mjs`) displays them automatically alongside clickable PCB/schematic overlays and `check-annotations` pins.
    When reviewing edits to an imported project, run `node <PLUGIN_DIR>/scripts/design-ledger.mjs check-interpretation <projectDir> --notes <notes.md>` to verify every component was inspected, and pass `--baseline <oldDir> --frozen footprints,interfaces --explanations <reasons.json>` to `eprj3-audit.mjs` so findings are tagged `new` vs `preexisting` and every broken net or changed pin function is accounted for.
 3. **Verify Archive (If Reviewing `.epro2` / `.epro`)**:
    ```bash

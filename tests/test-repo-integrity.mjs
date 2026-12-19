@@ -30,9 +30,9 @@ for (const [serverKey, tools] of Object.entries(expectedTools)) {
 
 // Verify every skill directory has SKILL.md with matching frontmatter name
 const skillsDir = path.join(repoRoot, 'skills');
-const expectedSkills = ['datasheet-to-lib', 'fab-release', 'pcb-design-workflow', 'pcb-layout', 'pcb-master', 'pcb-review', 'sch-beautify', 'spice-sim'];
+const expectedSkills = ['datasheet-to-lib', 'fab-release', 'pcb-design-workflow', 'pcb-layout', 'pcb-master', 'pcb-review', 'pcb-studio', 'sch-beautify', 'spice-sim'];
 const actualSkills = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
-assert.deepEqual(actualSkills, expectedSkills, 'expected 8 modular skills');
+assert.deepEqual(actualSkills, expectedSkills, 'expected 9 modular skills');
 
 for (const name of actualSkills) {
   const mdPath = path.join(skillsDir, name, 'SKILL.md');
@@ -60,6 +60,21 @@ assert.ok(
   'missing skills/pcb-layout/references/master-craftsmanship.md',
 );
 
+// Verify v2.0 workspace entry points & Claude Code plugin manifests
+assert.ok(fs.existsSync(path.join(repoRoot, 'AGENTS.md')), 'missing root AGENTS.md');
+const claudeMd = fs.readFileSync(path.join(repoRoot, 'CLAUDE.md'), 'utf8');
+assert.match(claudeMd, /@AGENTS\.md/, 'CLAUDE.md must import @AGENTS.md');
+assert.ok(fs.existsSync(path.join(repoRoot, 'projects', 'README.md')), 'missing projects/README.md');
+assert.ok(fs.existsSync(path.join(repoRoot, 'index.html')), 'missing root index.html');
+assert.ok(fs.existsSync(path.join(repoRoot, 'open-studio.cmd')), 'missing open-studio.cmd');
+for (const rel of ['.claude-plugin/plugin.json', '.claude-plugin/marketplace.json']) {
+  const full = path.join(repoRoot, rel);
+  assert.ok(fs.existsSync(full), `missing ${rel}`);
+  const parsed = JSON.parse(fs.readFileSync(full, 'utf8'));
+  const ver = parsed.version || parsed.metadata?.version;
+  assert.equal(ver, plugin.version, `${rel} version must match plugin.json`);
+}
+
 // Sanitization scan: no personal home path, secret tokens, or hardcoded personal workspaces
 const forbidden = [
   /C:\\Users\\123/i,
@@ -74,13 +89,17 @@ const walk = (dir) => {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
     if (ent.name === '.git' || ent.name === 'node_modules') continue;
     const full = path.join(dir, ent.name);
+    const rel = path.relative(repoRoot, full).replace(/\\/g, '/');
     if (ent.isDirectory()) {
+      // Skip gitignored user hardware projects under projects/* (still scan projects/README.md)
+      if (rel.startsWith('projects/')) continue;
       walk(full);
-    } else if (ent.isFile() && /\.(md|mjs|js|json|ps1|yml|yaml|svg)$/i.test(ent.name)) {
+    } else if (ent.isFile() && /\.(md|mjs|js|json|ps1|yml|yaml|svg|html|css|cmd|bat)$/i.test(ent.name)) {
+      if (rel.startsWith('projects/') && rel !== 'projects/README.md') continue;
       if (full === path.resolve(fileURLToPath(import.meta.url))) continue;
       const body = fs.readFileSync(full, 'utf8');
       for (const re of forbidden) {
-        assert.ok(!re.test(body), `Forbidden pattern ${re} found in ${path.relative(repoRoot, full)}`);
+        assert.ok(!re.test(body), `Forbidden pattern ${re} found in ${rel}`);
       }
     }
   }

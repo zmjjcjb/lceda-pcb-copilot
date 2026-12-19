@@ -1,13 +1,17 @@
 {
   "name": "lceda-pcb-copilot",
-  "version": "1.8.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Six-stage interactive AI PCB design plugin, MCP bridges, deterministic eprj3 auditor, offline ELLIPSE-native PCB router, trial ledger, and modular skills for JLCEDA Pro (EasyEDA Pro).",
+  "description": "Six-stage interactive AI PCB design workspace & plugin, offline HTML supervision studio, MCP bridges, deterministic eprj3 auditor, offline ELLIPSE-native PCB router, trial ledger, and modular skills for JLCEDA Pro (EasyEDA Pro).",
   "engines": {
     "node": ">=20.0.0"
   },
   "scripts": {
+    "studio": "node scripts/studio-server.mjs --workspace .",
+    "studio:open": "node scripts/studio-server.mjs --workspace . --daemon",
+    "studio:stop": "node scripts/studio-server.mjs --workspace . --shutdown",
+    "project": "node scripts/project-manager.mjs",
     "test": "node tests/run-all.mjs",
     "test:micu-bridge": "node tests/test-micu-bridge.mjs",
     "test:lceda-bridge": "node tests/test-lceda-bridge.mjs",
@@ -24,7 +28,9 @@
     "test:pcb-trials": "node tests/test-pcb-trials.mjs",
     "test:pcb-render-svg": "node tests/test-pcb-render-svg.mjs",
     "test:pcb-plan": "node tests/test-pcb-plan.mjs",
-    "test:pcb-craft-score": "node tests/test-pcb-craft-score.mjs"
+    "test:pcb-craft-score": "node tests/test-pcb-craft-score.mjs",
+    "test:project-manager": "node tests/test-project-manager.mjs",
+    "test:studio-server": "node tests/test-studio-server.mjs"
   },
   "license": "MIT"
 }

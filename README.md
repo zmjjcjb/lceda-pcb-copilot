@@ -4,12 +4,13 @@
 
 # JLCEDA Pro PCB Copilot (`lceda-pcb-copilot`)
 
-**面向嘉立创 EDA 专业版（JLCEDA Pro V4）的六阶段交互式 AI PCB 设计插件（Antigravity / Claude Code / Codex）**
+**面向嘉立创 EDA 专业版（JLCEDA Pro V4）的开源 AI PCB 设计工作区与插件（Antigravity / Claude Code / Codex / Cursor）**
 
-[![Version](https://img.shields.io/badge/version-1.8.0-0ea5e9.svg)](plugin.json)
+[![Version](https://img.shields.io/badge/version-2.0.0-0ea5e9.svg)](plugin.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10b981.svg)](LICENSE)
 [![MCP Tools](https://img.shields.io/badge/MCP-3_servers_%7C_29_tools-6366f1.svg)](#mcp-兼容性说明为什么需要短键名与桥接)
-[![Skills](https://img.shields.io/badge/skills-8_modular-8b5cf6.svg)](#模块化-skill-一览)
+[![Skills](https://img.shields.io/badge/skills-9_modular-8b5cf6.svg)](#模块化-skill-一览)
+[![Zero Deps](https://img.shields.io/badge/deps-0_npm_packages_(Node_20%2B)-14b8a6.svg)](#前置依赖)
 
 </div>
 
@@ -17,7 +18,23 @@
 
 ## 简介
 
-`lceda-pcb-copilot` 将 **选型取证、原理图绘制、三层 SPICE 闭环仿真、有序 PCB 布局布线、严格只读审计与生产文件导出** 整合为一套可复用的插件包与工作流规范，支持 **Antigravity** 作为原生插件加载，并可通过内置脚本一键同步到 **Claude Code** 与 **Codex**。
+`lceda-pcb-copilot` 将 **选型取证、原理图绘制、三层 SPICE 闭环仿真、有序 PCB 布局布线、严格只读审计与生产文件导出** 整合为一套 **零外部 npm 依赖（Node.js 20+）** 的硬件设计工作区与插件包。
+
+从 **v2.0.0** 开始，支持两种无缝兼容的使用形态（借鉴 [PPT Master](https://github.com/hugohe3/ppt-master) 的开箱即用工作区理念）：
+
+1. **方式 A — 直接打开本文件夹画板子（推荐）**：`git clone` 或下载 ZIP 后，用 **Antigravity / Claude Code / Codex / Cursor / Windsurf / Trae** 直接打开本目录（根目录 `AGENTS.md` 与 `CLAUDE.md` 自动生效）。所有板子工程统一存放在 [`projects/`](projects/README.md)（已 `.gitignore`，不污染 Git），嘉立创原生 `.eprj3` 严格隔离在 `eda/<slug>/` 内；双击 `open-studio.cmd` 或由 AI 启动 **离线 HTML 监督工作台（PCB Copilot Studio）**，在浏览器里实时监督进度、点击确认、缩放看图与落针留批注。
+2. **方式 B — 全局安装为插件 / Skill（兼容 v1.x）**：运行 `.\install.ps1` 安装为 Antigravity 原生插件，并一键 SHA-256 同步 9 个模块化 Skill 与 2 个子代理到 Claude Code / Codex；在任意外部硬件目录中同样可调用全部脚本与 Studio。
+
+### 离线 HTML 监督工作台（PCB Copilot Studio）
+
+零 npm 依赖、零外网 CDN、仅监听 `127.0.0.1`、单实例锁防重复启动（支持 SSE 实时推送）：
+
+- **工程大厅**：集中浏览 `projects/` 下所有板子（阶段进度条、待确认/批注徽章、Blocker、工艺分），支持一键新建工程，并可直接以只读模式打开 `examples/` 中的 `carrier-v2` 示例体验。
+- **待我确认（Confirm Gate）**：可视化选择 Stage 1 的 **PCB 双轴模式**（`standard`/`master` + 4 档画像、`router`/`hybrid`/`manual`）与原理图画法，或批准 Stage 2 BOM / 授权「先画初版」。决定写入 `studio/confirm.json`，**网页绝不直接改动 `.eprj3` 或 `design-ir.json`**。
+- **方案与 BOM**：自底向上供电树折算表（含余量/损耗）、BOM（立创 C 号/库存/档位/替代料）、板载/板外模块卡片与延后项账本。
+- **原理图 & PCB 矢量预览 + 点选批注**：支持滚轮缩放/拖拽平移、第 1 页系统框图与 `.esch2` 多页切换、草稿水印、PCB 分层过滤（全部/顶/底/内/丝印）、飞线、网络高亮、审计/工艺扣分叠加，以及**点击图面落针留批注**（`studio/annotations.jsonl`）。
+- **审查、试布、报告与导出**：一键触发 `eprj3-audit.mjs` + 6 维大师工艺分查看、试布台账对比、安全 Markdown 阅读 `BOM_SPEC.md` / `docs/01~04-*.md` / SPICE 日志，以及下载 `exports/draft/` & `exports/verified/` 产物。
+- **单文件离线 HTML 快照**：运行 `export-html` 可将整个工程状态、SVG 与报告打包成单个只读 `.html` 文件，脱离服务直接双击 `file://` 分享或归档。
 
 ### 六阶段工作流
 
@@ -62,6 +79,7 @@
 | `pcb-layout` | Stage 5 PCB 布局、有序布线、`ELLIPSE` 焊盘绕过、试布台账/回滚与离线 SVG 预览 |
 | `pcb-master` | PCB 大师级工艺评审与抛光（4 档画像、6 维 `pcb-craft-score.mjs`、工艺手册与 `pcb-master` 专职子代理） |
 | `pcb-review` | 只读设计审查（`eprj3-audit.mjs` + DFM/EMC + `pcb-auditor`） |
+| `pcb-studio` | v2.0 `projects/` 工程管理、离线 HTML 监督工作台启停、确认回读、批注处理与快照导出 |
 | `sch-beautify` | 现有/AI 原理图美化重组（快照 + `sch-beautify.mjs` + 8 项 PNG 门禁） |
 | `spice-sim` | 三层 SPICE 仿真与闭环调参（`ngspice` / LTspice MCP / Multisim） |
 | `datasheet-to-lib` | 从 PDF 手册/尺寸图取证建库（Symbol/Footprint/Device/3D）与 CBB 复用 |
@@ -87,6 +105,8 @@ design-ir.json（单一真源：需求/状态机/模块/供电树/BOM/延后项/
 
 | 脚本 | 用途 | 示例 |
 |---|---|---|
+| `scripts/project-manager.mjs` | v2.0 工作区工程管理（`init` / `import-sources` / `import-eda` / `list` / `info` / `validate` / `log-event` / `render-previews` / `check-annotations` / `resolve-annotation` / `request-confirm` / `check-confirm`） | `node scripts/project-manager.mjs init stm32_car --layers 4` |
+| `scripts/studio-server.mjs` | 零依赖离线 HTML 监督工作台（`127.0.0.1` + SSE + 单实例锁 + `--daemon` / `--wait-confirm` / `--status` / `--shutdown` / `export-html`），前端位于 `scripts/studio-ui/` | `node scripts/studio-server.mjs projects/<proj> --daemon` |
 | `scripts/design-ledger.mjs` | `design-ir.json` 状态机与脏失效、供电树折算、供应链 KPI、延后项账本、旧图解读反查漏提器件 | `node scripts/design-ledger.mjs power-tree design-ir.json` |
 | `scripts/sch-render-svg.mjs` | 离线 `.esch2`→SVG 渲染（含 `草稿 · 未通过审核门` 水印与审计高亮）及第 1 页 `系统框图` 编译 | `node scripts/sch-render-svg.mjs system-diagram design-ir.json --out page1.svg --emit-invoke page1.js` |
 | `scripts/generate-reports.mjs` | 生成 4 份确定性报告（选型依据 / 计算过程 / 可靠性与风险 / 设计报告），重跑保留 `AI_NARRATIVE` 文字槽 | `node scripts/generate-reports.mjs design-ir.json --audit audit.json --sim-dir sim --out-dir docs` |
@@ -119,7 +139,26 @@ design-ir.json（单一真源：需求/状态机/模块/供电树/BOM/延后项/
 
 ---
 
-## 快速安装（Windows / Antigravity）
+## 快速开始（Windows）
+
+### 方式 A：直接打开本文件夹画板子（推荐，仿 PPT Master）
+
+```powershell
+git clone https://github.com/zmjjcjb/lceda-pcb-copilot.git
+cd lceda-pcb-copilot
+
+# 1. 安装/配置 MCP（首次运行；-WhitelistProjectsDir 会在嘉立创 EDA 关闭时将 .\projects 加入 APP_PROJECT_DIR）
+.\install.ps1 -SyncClaudeAndCodex -WhitelistProjectsDir -RunDoctor
+
+# 2. 双击根目录 open-studio.cmd，或运行以下命令打开 HTML 监督工作台
+npm run studio:open
+```
+
+随后在 **Antigravity / Claude Code / Codex / Cursor / Windsurf / Trae** 中通过 **文件 → 打开文件夹** 打开 `lceda-pcb-copilot`（CLI 工具直接 `cd lceda-pcb-copilot` 启动），把需求告诉 AI 即可。所有工程自动保存在 [`projects/`](projects/README.md)。
+
+> **提示**：如已安装过插件且只想更新 `APP_PROJECT_DIR` 白名单，可先关闭嘉立创 EDA 再运行 `.\scripts\doctor.ps1 -Workspace .\projects -FixAppProjectDir`（否则 V4.1 打开白名单外的 `.epro2` 会误报 ZIP 格式错误）。
+
+### 方式 B：作为 Antigravity / Claude Code / Codex 插件安装
 
 ```powershell
 git clone https://github.com/zmjjcjb/lceda-pcb-copilot.git
@@ -165,11 +204,13 @@ cd lceda-pcb-copilot
 
 ## 多端 MCP 名称与同步
 
-编辑本仓库并重新安装后，运行 `scripts/sync-multi-agent.ps1` 可从单一真源同步到 Claude Code 与 Codex：
-- `~/.claude/skills/pcb-design-workflow`
+编辑本仓库并重新安装后，运行 `scripts/sync-multi-agent.ps1` 可从单一真源同步全部 **9 个 Skill** 与 **2 个子代理** 到 Claude Code 与 Codex：
+- `~/.claude/skills/{pcb-design-workflow,pcb-layout,pcb-master,pcb-review,pcb-studio,sch-beautify,spice-sim,datasheet-to-lib,fab-release}`
 - `~/.claude/agents/pcb-auditor.md`（自动转换为 Claude 兼容的 `tools: Read`）
-- `~/.codex/skills/pcb-design-workflow`
-- 默认移除 `~/.agents/skills/pcb-design-workflow` 以避免 Antigravity 重复加载同名 Skill（如其他客户端需要，可加 `-IncludeDotAgents`）。
+- `~/.claude/agents/pcb-master.md`（自动转换为 Claude 兼容的 `tools: Read, Write, Edit, Bash`）
+- `~/.codex/skills/*`（同上全部 9 个 Skill，带递归 SHA-256 校验）
+- 仓库根目录亦提供 `.claude-plugin/marketplace.json` 与 `.claude-plugin/plugin.json` 以兼容 Claude Code 插件生态。
+- 默认移除 `~/.agents/skills/` 下的同名副本以避免 Antigravity 重复加载（如其他客户端需要，可加 `-IncludeDotAgents`）。
 
 | 功能 | Antigravity Server 名 | Claude Code / Codex Server 名 |
 |---|---|---|
@@ -273,20 +314,27 @@ npm test
 
 ```text
 lceda-pcb-copilot/
-├── plugin.json                        # Antigravity 插件清单 (v1.8.0)
-├── package.json                       # 零依赖 Node.js 测试脚本入口
+├── AGENTS.md                          # 工作区根目录入口（Antigravity / Codex / Cursor 等自动加载）
+├── CLAUDE.md                          # Claude Code 入口（单行 @AGENTS.md，单一真源）
+├── index.html                         # 离线静态启动/介绍页（探测本地 Studio 5180 端口）
+├── open-studio.cmd                    # Windows 一键双击启动 HTML 监督工作台
+├── plugin.json                        # Antigravity 插件清单 (v2.0.0)
+├── .claude-plugin/                    # Claude Code 插件与 marketplace 清单 (v2.0.0)
+├── package.json                       # 零依赖 Node.js 测试与 studio/project 脚本入口
 ├── .gitattributes                     # 统一 LF/CRLF 换行与二进制规则
 ├── .github/workflows/ci.yml           # 跨平台 Node 测试 + PowerShell 语法 CI
 ├── mcp_config.example.json            # MCP 配置模板（install.ps1 据此生成本机 mcp_config.json）
-├── install.ps1                        # Windows 安装脚本（支持合并写入 Claude/Codex MCP 与 doctor）
+├── install.ps1                        # Windows 安装脚本（支持 -WhitelistProjectsDir / Claude / Codex / doctor）
+├── projects/                          # 用户硬件工程工作区（.gitignore 忽略子目录，仅保留 README.md）
+├── examples/                          # 内置只读示例（carrier-v2 design-ir 与 beautify 配置）
 ├── assets/logo.svg                    # 插件图标
 ├── agents/pcb-auditor.md              # 严格只读独立审查子代理
 ├── agents/pcb-master.md               # PCB 大师级布局/走线/焊接工艺专职子代理
-├── rules/AGENTS.md                    # 工程规则（Antigravity 常驻）
-├── examples/
-│   ├── carrier-v2-beautify.json       # A4 四分区原理图美化配置示例
-│   └── carrier-v2-design-ir.json      # 完整 design-ir.json 示例（模块/供电树/BOM/延后项）
+├── rules/AGENTS.md                    # 完整工程规则（Antigravity 常驻）
 ├── scripts/
+│   ├── project-manager.mjs            # v2.0 工程初始化、资料/EDA 导入、事件/批注/确认与预览生成
+│   ├── studio-server.mjs              # 零依赖离线 HTML 监督服务器（SSE / 单实例锁 / 快照导出）
+│   ├── studio-ui/                     # Studio 纯原生离线前端（index.html / style.css / app.js，零 CDN）
 │   ├── micu-knowledge-mcp-bridge.mjs  # MICU 知识库 MCP 桥接（缓存/重试/并发/SSE）
 │   ├── lceda-pro-mcp-bridge.mjs       # JLCEDA Pro MCP 工具名清洗与权限档位桥接
 │   ├── lceda-pro-policy.mjs           # readonly / edit / full 与 confirmWrite 策略模块
@@ -313,6 +361,7 @@ lceda-pcb-copilot/
 │   ├── pcb-layout/                    # Stage 5 PCB 布局、有序布线、试布对比与 master-craftsmanship.md 手册
 │   ├── pcb-master/                    # PCB 大师级工艺评审、抛光与 4 档画像 Skill
 │   ├── pcb-review/                    # 只读设计审查 Skill
+│   ├── pcb-studio/                    # v2.0 工作区工程管理与 HTML 监督工作台 Skill
 │   ├── sch-beautify/                  # 原理图美化重组 Skill
 │   ├── spice-sim/                     # 三层 SPICE 仿真调参 Skill
 │   ├── datasheet-to-lib/              # PDF 手册建库与 CBB 复用 Skill

@@ -414,10 +414,10 @@ Options:
       process.exit(0);
     }
     const ir = JSON.parse(fs.readFileSync(path.resolve(positional[0]), 'utf8').replace(/^\uFEFF/, ''));
-    const audit = flags.audit && fs.existsSync(flags.audit) ? JSON.parse(fs.readFileSync(flags.audit, 'utf8')) : null;
-    const epro2Verify = flags['epro2-verify'] && fs.existsSync(flags['epro2-verify']) ? JSON.parse(fs.readFileSync(flags['epro2-verify'], 'utf8')) : null;
-    const trials = flags.trials && fs.existsSync(flags.trials) ? JSON.parse(fs.readFileSync(flags.trials, 'utf8')) : null;
-    const craft = flags.craft && fs.existsSync(flags.craft) ? JSON.parse(fs.readFileSync(flags.craft, 'utf8')) : null;
+    const audit = flags.audit && fs.existsSync(flags.audit) ? JSON.parse(fs.readFileSync(flags.audit, 'utf8').replace(/^\uFEFF/, '')) : null;
+    const epro2Verify = flags['epro2-verify'] && fs.existsSync(flags['epro2-verify']) ? JSON.parse(fs.readFileSync(flags['epro2-verify'], 'utf8').replace(/^\uFEFF/, '')) : null;
+    const trials = flags.trials && fs.existsSync(flags.trials) ? JSON.parse(fs.readFileSync(flags.trials, 'utf8').replace(/^\uFEFF/, '')) : null;
+    const craft = flags.craft && fs.existsSync(flags.craft) ? JSON.parse(fs.readFileSync(flags.craft, 'utf8').replace(/^\uFEFF/, '')) : null;
     const simLogs = flags['sim-dir'] ? scanSimLogs(path.resolve(flags['sim-dir'])) : [];
     const outDir = flags['out-dir'] || path.join(path.dirname(path.resolve(positional[0])), 'docs');
     const res = generateReports(ir, { outDir, audit, simLogs, epro2Verify, trials, craft, boardQty: Number(flags.qty || 1) });

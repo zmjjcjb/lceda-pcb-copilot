@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JLCEDA Pro PCB Copilot v2.0 — 硬件设计工作区</title>
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-soft: #eef2f7;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #dbe3ee;
+      --accent: #0284c7;
+      --accent-hover: #0369a1;
+      --accent-soft: #e0f2fe;
+      --ok: #059669;
+      --ok-soft: #d1fae5;
+      --warn: #d97706;
+      --warn-soft: #fef3c7;
+      --mono: Consolas, "Cascadia Code", Menlo, Monaco, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --surface: #111827;
+        --surface-soft: #1e293b;
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --border: #263244;
+        --accent: #38bdf8;
+        --accent-hover: #0ea5e9;
+        --accent-soft: rgba(56, 189, 248, 0.14);
+        --ok: #34d399;
+        --ok-soft: rgba(52, 211, 153, 0.14);
+        --warn: #fbbf24;
+        --warn-soft: rgba(251, 191, 36, 0.14);
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: var(--sans); background: var(--bg); color: var(--text); line-height: 1.65; }
+    .wrap { max-width: 1020px; margin: 0 auto; padding: 48px 24px 72px; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding-bottom: 28px; border-bottom: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 16px; }
+    .logo { width: 52px; height: 52px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; border: 1px solid var(--border); flex-shrink: 0; }
+    .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+    h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 14px; max-width: 560px; margin-top: 4px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 9px; font-size: 14px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); cursor: pointer; background: var(--surface); color: var(--text); transition: all 0.15s ease; }
+    .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn.primary:hover { background: var(--accent-hover); }
+    .status-bar { margin-top: 20px; padding: 12px 16px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface-soft); color: var(--muted); }
+    .pill.ok { background: var(--ok-soft); color: var(--ok); }
+    .pill.warn { background: var(--warn-soft); color: var(--warn); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    h2 { font-size: 17px; font-weight: 700; margin: 36px 0 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+    .card .step { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+    .card h3 { font-size: 15px; margin-bottom: 6px; }
+    .card p { font-size: 13px; color: var(--muted); }
+    pre { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface-soft); border: 1px solid var(--border); font-family: var(--mono); font-size: 12px; overflow-x: auto; color: var(--text); }
+    code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-soft); padding: 1px 5px; border-radius: 4px; }
+    table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+    th { background: var(--surface-soft); font-weight: 600; color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+    footer { margin-top: 44px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2" />
+            <rect x="9" y="9" width="6" height="6" />
+            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+          </svg>
+        </div>
+        <div>
+          <div class="eyebrow">JLCEDA Pro PCB Copilot · v2.0.0</div>
+          <h1>AI 硬件设计与监督工作区</h1>
+          <p class="sub">像打开项目文件夹一样直接画板子：工程统一存放在 <code>projects/</code>，用零依赖离线 HTML 工作台实时监督进度、点击确认、审图批注。</p>
+        </div>
+      </div>
+      <div class="actions">
+        <a id="btn-open-studio" class="btn primary" href="http://127.0.0.1:5180" target="_blank" rel="noopener">打开本地 Studio (5180)</a>
+        <button id="btn-probe" class="btn" type="button">检测本地服务</button>
+      </div>
+    </header>
+
+    <div class="status-bar">
+      <div id="status-pill" class="pill"><span class="dot"></span><span id="status-text">静态启动页 — 浏览器无法直接通过 file:// 读取本地工程，请先启动 Studio 服务</span></div>
+      <div>Windows 双击 <code>open-studio.cmd</code> 或运行 <code>npm run studio:open</code></div>
+    </div>
+
+    <h2>三步开始画板子</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="step">STEP 01</div>
+        <h3>用 AI 工具打开本文件夹</h3>
+        <p>支持 Antigravity、Claude Code、Codex、Cursor、Windsurf、Trae 等。根目录的 <code>AGENTS.md</code> 与 <code>CLAUDE.md</code> 会自动生效。</p>
+        <pre>.\scripts\doctor.ps1 -Workspace .\projects</pre>
+      </div>
+      <div class="card">
+        <div class="step">STEP 02</div>
+        <h3>把需求交给 AI，工程落盘 projects/</h3>
+        <p>AI 会调用 <code>project-manager.mjs</code> 在 <code>projects/</code> 下建标准目录，并将嘉立创 <code>.eprj3</code> 严格隔离在 <code>eda/</code> 内。</p>
+        <pre>node scripts/project-manager.mjs init my_board --layers 4</pre>
+      </div>
+      <div class="card">
+        <div class="step">STEP 03</div>
+        <h3>打开 HTML 工作台实时监督</h3>
+        <p>零 npm 依赖、零外网 CDN。支持 6 阶段进度、待我确认卡片、BOM 与供电树、原理图 / PCB 缩放看图、点选留批注与 6 维大师工艺分。</p>
+        <pre>npm run studio:open</pre>
+      </div>
+    </div>
+
+    <h2>PCB 双轴模式（质量轴 × 布线画法轴）</h2>
+    <table>
+      <thead>
+        <tr><th>维度</th><th>选项</th><th>特点</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>质量 / 工艺轴</strong></td><td><code>standard</code> / <code>master</code></td><td><code>standard</code> 快速跑通 DRC 0；<code>master</code> 启用 6 维工艺分 + 4 档画像（balanced / hand-solder / smt-compact / exam）与 <code>pcb-master</code> 抛光</td></tr>
+        <tr><td><strong>布线画法轴</strong></td><td><code>router</code> / <code>hybrid</code> / <code>manual</code></td><td><code>router</code> 快且省 token、下限高；<code>hybrid</code>（推荐）关键网精控锁定 + 其余批量求解；<code>manual</code> AI 手绘上限高、配单网 2–3 次止损</td></tr>
+      </tbody>
+    </table>
+
+    <h2>工作区关键目录</h2>
+    <div class="grid">
+      <div class="card"><h3><code>projects/</code></h3><p>你的所有硬件工程（已 <code>.gitignore</code>，仅保留 <code>README.md</code>）。含 <code>sources/</code>、<code>eda/</code>、<code>sim/</code>、<code>preview/</code>、<code>audit/</code>、<code>docs/</code>、<code>exports/</code>、<code>studio/</code>。</p></div>
+      <div class="card"><h3><code>examples/</code></h3><p>内置 <code>carrier-v2</code> 示例，启动 Studio 后可直接以只读模式体验系统框图、供电树与 BOM 界面。</p></div>
+      <div class="card"><h3><code>skills/</code> &amp; <code>scripts/</code></h3><p>9 个模块化 Skill、2 个子代理（只读 <code>pcb-auditor</code> + <code>pcb-master</code>）与全套零依赖 Node.js 20+ 工程脚本。</p></div>
+    </div>
+
+    <footer>
+      <span>100% 离线本地运行 · 数据不出本机 · MIT License</span>
+      <span>完整文档见 <code>README.md</code> / <code>AGENTS.md</code> / <code>projects/README.md</code></span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const pill = document.getElementById('status-pill');
+      const text = document.getElementById('status-text');
+      const btn = document.getElementById('btn-probe');
+      const openBtn = document.getElementById('btn-open-studio');
+      async function probe() {
+        pill.className = 'pill';
+        text.textContent = '正在探测 http://127.0.0.1:5180 ...';
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 1800);
+          const res = await fetch('http://127.0.0.1:5180/api/health', { signal: ctrl.signal });
+          clearTimeout(t);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          if (data && data.service === 'pcb-studio') {
+            pill.className = 'pill ok';
+            text.textContent = 'Studio 运行中 (v' + (data.version || '2.0.0') + ', PID ' + data.pid + ', 端口 ' + data.port + ')';
+            openBtn.href = 'http://127.0.0.1:' + data.port;
+            return;
+          }
+          throw new Error('unexpected service');
+        } catch (_err) {
+          pill.className = 'pill warn';
+          text.textContent = '未检测到 5180 端口上的 Studio：请双击 open-studio.cmd 或运行 npm run studio:open';
+        }
+      }
+      btn.addEventListener('click', probe);
+      if (location.protocol === 'http:' || location.protocol === 'https:') {
+        if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') probe();
+      }
+    })();
+  </script>
+</body>
+</html>

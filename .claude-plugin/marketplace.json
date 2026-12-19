@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "lceda-pcb-copilot",
+  "owner": {
+    "name": "zmjjcjb",
+    "url": "https://github.com/zmjjcjb"
+  },
+  "metadata": {
+    "description": "Six-stage interactive AI PCB design workspace, HTML supervision studio, offline ELLIPSE-native router, and JLCEDA Pro plugin.",
+    "version": "2.0.0"
+  },
+  "plugins": [
+    {
+      "name": "lceda-pcb-copilot",
+      "source": "./",
+      "description": "Design verified, manufacturable JLCEDA Pro (EasyEDA Pro) PCBs with a workspace-first projects/ layout, zero-dependency HTML supervision Studio, 6-dim PCB Master craftsmanship scoring, 3-tier SPICE checks, and deterministic release gates.",
+      "version": "2.0.0",
+      "author": {
+        "name": "zmjjcjb",
+        "url": "https://github.com/zmjjcjb"
+      },
+      "homepage": "https://github.com/zmjjcjb/lceda-pcb-copilot",
+      "repository": "https://github.com/zmjjcjb/lceda-pcb-copilot",
+      "license": "MIT",
+      "category": "productivity",
+      "keywords": [
+        "pcb",
+        "lceda",
+        "easyeda",
+        "jlcpcb",
+        "hardware",
+        "eda",
+        "schematic",
+        "spice"
+      ]
+    }
+  ]
+}

@@ -30,6 +30,7 @@ param(
   [switch]$ConfigureCodexMcp,
   [string]$CodexConfigPath = (Join-Path $env:USERPROFILE '.codex\config.toml'),
   [switch]$RunDoctor,
+  [switch]$WhitelistProjectsDir,
   [string]$Workspace = (Get-Location).Path
 )
 
@@ -277,6 +278,17 @@ if ($SyncClaudeAndCodex) {
   }
 }
 
+if ($WhitelistProjectsDir) {
+  $projectsPath = Join-Path $repoRoot 'projects'
+  New-Item -ItemType Directory -Path $projectsPath -Force | Out-Null
+  $doctorScript = Join-Path $resolvedTarget 'scripts\doctor.ps1'
+  if (Test-Path $doctorScript) {
+    Write-Host ''
+    Write-Host "Checking/adding JLCEDA Pro APP_PROJECT_DIR for $projectsPath ..."
+    & $doctorScript -Workspace $projectsPath -PluginDir $resolvedTarget -FixAppProjectDir
+  }
+}
+
 if ($RunDoctor) {
   $doctorScript = Join-Path $resolvedTarget 'scripts\doctor.ps1'
   if (Test-Path $doctorScript) {
@@ -297,4 +309,5 @@ Write-Host '  2. Start/reload Antigravity (or refresh MCP Servers) and verify th
 Write-Host '     - lceda-pcb-copilot_micu-knowledge'
 Write-Host '     - lceda-pcb-copilot_lceda-pro'
 Write-Host '     - lceda-pcb-copilot_ltspice (if LTspice 26.2+ is installed)'
-Write-Host '  3. Run `.\scripts\doctor.ps1 -Workspace <your-board-dir>` to verify tools & APP_PROJECT_DIR.'
+Write-Host '  3. Run `.\scripts\doctor.ps1 -Workspace .\projects` to verify tools & APP_PROJECT_DIR (add `-FixAppProjectDir` while JLCEDA Pro is closed).'
+Write-Host '  4. Double-click `open-studio.cmd` (or run `npm run studio:open`) to launch the offline HTML supervision workbench.'
