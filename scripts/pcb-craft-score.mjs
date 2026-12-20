@@ -730,6 +730,15 @@ export function evaluatePcbCraft(model, opts = {}) {
         fix: model.copperLayers <= 2 ? 'Pull via outside SMD pad with a short dog-bone trace.' : 'Confirm POFV (epoxy filled & capped) when ordering.',
       });
     }
+
+    // 3h. Crowded same-net pads on distinct BOM components
+    const crowdWarnings = auditFindings.warning.filter((w) => w.rule === 'pcb.place.pad-crowding');
+    if (crowdWarnings.length > 0) {
+      d.deduct('craft.solder.pad-crowding', Math.min(20, crowdWarnings.length * 8), `${crowdWarnings.length} same-net pad pair(s) on distinct BOM components sit closer than 6 mil (0.15 mm): ${crowdWarnings[0].message}`, {
+        loc: crowdWarnings[0].loc,
+        fix: 'Separate distinct BOM component pads by >= 6 mil (0.15 mm) to preserve solder-mask bridge and prevent tombstoning/bridging.',
+      });
+    }
   }
 
   // =========================================================================

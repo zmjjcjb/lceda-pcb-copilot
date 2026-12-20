@@ -85,7 +85,7 @@
           </svg>
         </div>
         <div>
-          <div class="eyebrow">JLCEDA Pro PCB Copilot · v2.1.0</div>
+          <div class="eyebrow">JLCEDA Pro PCB Copilot · v2.1.1</div>
           <h1>AI 硬件设计与监督工作区</h1>
           <p class="sub">像打开项目文件夹一样直接画板子：工程统一存放在 <code>projects/</code>，用零依赖离线 HTML 工作台实时监督进度、点击确认、审图批注。</p>
         </div>
@@ -165,7 +165,7 @@
           const data = await res.json();
           if (data && data.service === 'pcb-studio') {
             pill.className = 'pill ok';
-            text.textContent = 'Studio 运行中 (v' + (data.version || '2.1.0') + ', PID ' + data.pid + ', 端口 ' + data.port + ')';
+            text.textContent = 'Studio 运行中 (v' + (data.version || '2.1.1') + ', PID ' + data.pid + ', 端口 ' + data.port + ')';
             openBtn.href = 'http://127.0.0.1:' + data.port;
             return;
           }

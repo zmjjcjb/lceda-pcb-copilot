@@ -7,14 +7,14 @@
   },
   "metadata": {
     "description": "Six-stage interactive AI PCB design workspace, HTML supervision studio, offline ELLIPSE-native router, and JLCEDA Pro plugin.",
-    "version": "2.1.0"
+    "version": "2.1.1"
   },
   "plugins": [
     {
       "name": "lceda-pcb-copilot",
       "source": "./",
       "description": "Design verified, manufacturable JLCEDA Pro (EasyEDA Pro) PCBs with a workspace-first projects/ layout, zero-dependency HTML supervision Studio, 6-dim PCB Master craftsmanship scoring, 3-tier SPICE checks, and deterministic release gates.",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "author": {
         "name": "zmjjcjb",
         "url": "https://github.com/zmjjcjb"

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { auditProject, formatMarkdownReport } from '../scripts/eprj3-audit.mjs';
+import { evaluatePcbCraft } from '../scripts/pcb-craft-score.mjs';
 import { ellipseToOvalMaxBloat, expandEdaPath, loadPcbModel, pointsBBox, sdfEllipseLocal, sdfOvalLocal } from '../scripts/pcb-model.mjs';
 
 const rec = (head, body) => `${JSON.stringify(head)}||${JSON.stringify(body)}|`;
@@ -217,6 +218,120 @@ try {
   assert.equal(rDiff.diff.pcb.lockedMoved.length, 1);
   assert.ok(rDiff.findings.blocker.some((f) => f.rule === 'pcb.diff.locked-moved'));
   assert.ok(formatMarkdownReport(rDiff).includes('PCB Delta'));
+
+  // 5. Same-net BOM pad overlap + component body overlap + pad crowding + diff-net pad clearance + false-positive guards
+  const placeDir = path.join(tmpRoot, 'place-collision');
+  fs.mkdirSync(path.join(placeDir, 'pcb'), { recursive: true });
+  fs.writeFileSync(path.join(placeDir, 'place-collision.eprj3'), '{}');
+  const placeLines = [
+    rec({ type: 'DOCHEAD' }, { docType: 'FOOTPRINT', uuid: 'fp_cap' }),
+    rec({ type: 'META', id: 'META' }, { title: 'C0603' }),
+    rec({ type: 'PAD', id: 'p1' }, { num: '1', layerId: 1, centerX: -30, centerY: 0, defaultPad: { padType: 'RECT', width: 32, height: 34 } }),
+    rec({ type: 'PAD', id: 'p2' }, { num: '2', layerId: 1, centerX: 30, centerY: 0, defaultPad: { padType: 'RECT', width: 32, height: 34 } }),
+    rec({ type: 'POLY', id: 'silk1' }, { layerId: 3, width: 5, path: [-50, -24, 'L', 50, -24, 50, 24, -50, 24, -50, -24] }),
+    rec({ type: 'DOCHEAD' }, { docType: 'FOOTPRINT', uuid: 'fp_res' }),
+    rec({ type: 'META', id: 'META' }, { title: 'R0603' }),
+    rec({ type: 'PAD', id: 'r1' }, { num: '1', layerId: 1, centerX: -20, centerY: 0, defaultPad: { padType: 'RECT', width: 20, height: 20 } }),
+    rec({ type: 'PAD', id: 'r2' }, { num: '2', layerId: 1, centerX: 20, centerY: 0, defaultPad: { padType: 'RECT', width: 20, height: 20 } }),
+    rec({ type: 'DOCHEAD' }, { docType: 'FOOTPRINT', uuid: 'fp_sock8' }),
+    rec({ type: 'META', id: 'META' }, { title: 'DIP8_WIDE' }),
+    rec({ type: 'PAD', id: 's1' }, { num: '1', layerId: 12, centerX: -150, centerY: -100, defaultPad: { padType: 'ELLIPSE', width: 40, height: 40 }, hole: { holeType: 'ROUND', width: 20, height: 20 } }),
+    rec({ type: 'PAD', id: 's2' }, { num: '2', layerId: 12, centerX: -50, centerY: -100, defaultPad: { padType: 'ELLIPSE', width: 40, height: 40 }, hole: { holeType: 'ROUND', width: 20, height: 20 } }),
+    rec({ type: 'PAD', id: 's3' }, { num: '3', layerId: 12, centerX: 50, centerY: -100, defaultPad: { padType: 'ELLIPSE', width: 40, height: 40 }, hole: { holeType: 'ROUND', width: 20, height: 20 } }),
+    rec({ type: 'PAD', id: 's4' }, { num: '4', layerId: 12, centerX: 150, centerY: -100, defaultPad: { padType: 'ELLIPSE', width: 40, height: 40 }, hole: { holeType: 'ROUND', width: 20, height: 20 } }),
+    rec({ type: 'PAD', id: 's5' }, { num: '5', layerId: 12, centerX: 150, centerY: 100, defaultPad: { padType: 'ELLIPSE', width: 40, height: 40 }, hole: { holeType: 'ROUND', width: 20, height: 20 } }),
+    rec({ type: 'PAD', id: 's6' }, { num: '6', layerId: 12, centerX: 50, centerY: 100, defaultPad: { padType: 'ELLIPSE', width: 40, height: 40 }, hole: { holeType: 'ROUND', width: 20, height: 20 } }),
+    rec({ type: 'PAD', id: 's7' }, { num: '7', layerId: 12, centerX: -50, centerY: 100, defaultPad: { padType: 'ELLIPSE', width: 40, height: 40 }, hole: { holeType: 'ROUND', width: 20, height: 20 } }),
+    rec({ type: 'PAD', id: 's8' }, { num: '8', layerId: 12, centerX: -150, centerY: 100, defaultPad: { padType: 'ELLIPSE', width: 40, height: 40 }, hole: { holeType: 'ROUND', width: 20, height: 20 } }),
+    rec({ type: 'DOCHEAD' }, { docType: 'PCB', uuid: 'pcb_place' }),
+    rec({ type: 'META', id: 'META' }, { title: 'PlaceCollision' }),
+    rec({ type: 'LAYER', id: '["LAYER",1]' }, { layerType: 'TOP', layerName: 'Top', use: true }),
+    rec({ type: 'LAYER', id: '["LAYER",2]' }, { layerType: 'BOTTOM', layerName: 'Bottom', use: true }),
+    rec({ type: 'RULE', id: '["RULE","CLEARANCE"]' }, { clearanceMil: 5 }),
+    rec({ type: 'POLY', id: 'out1' }, { layerId: 11, width: 6, path: [0, 0, 'L', 1400, 0, 1400, 1000, 0, 1000, 0, 0] }),
+    // (1) Same-net BOM pad overlap + body overlap: C2 & C3 sharing 3V3 / GND
+    rec({ type: 'COMPONENT', id: 'c2' }, { x: 200, y: 200, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'c2d' }, { parentId: 'c2', key: 'Designator', value: 'C2' }),
+    rec({ type: 'ATTR', id: 'c2f' }, { parentId: 'c2', key: 'Footprint', value: 'fp_cap' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","c2","1","p1"]' }, { padNet: '3V3' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","c2","2","p2"]' }, { padNet: 'GND' }),
+    rec({ type: 'COMPONENT', id: 'c3' }, { x: 200, y: 224, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'c3d' }, { parentId: 'c3', key: 'Designator', value: 'C3' }),
+    rec({ type: 'ATTR', id: 'c3f' }, { parentId: 'c3', key: 'Footprint', value: 'fp_cap' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","c3","1","p1"]' }, { padNet: '3V3' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","c3","2","p2"]' }, { padNet: 'GND' }),
+    // (2) Tight same-net BOM pad spacing: U1.2 (3V3) 3 mil below C2.1 (y=200-17=183 -> U1.2 maxY=180, centerY=163)
+    rec({ type: 'COMPONENT', id: 'u1c' }, { x: 200, y: 163, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'u1cd' }, { parentId: 'u1c', key: 'Designator', value: 'U1' }),
+    rec({ type: 'ATTR', id: 'u1cf' }, { parentId: 'u1c', key: 'Footprint', value: 'fp_cap' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","u1c","1","p1"]' }, { padNet: '3V3' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","u1c","2","p2"]' }, { padNet: 'GND' }),
+    // (3) Tight diff-net pad clearance: R1.2 (x=220..240? centered 600 -> pad2 x=610..630) vs R2.1 (x=632..652, gap = 2 mil < 5 mil)
+    rec({ type: 'COMPONENT', id: 'r1c' }, { x: 600, y: 200, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'r1cd' }, { parentId: 'r1c', key: 'Designator', value: 'R1' }),
+    rec({ type: 'ATTR', id: 'r1cf' }, { parentId: 'r1c', key: 'Footprint', value: 'fp_res' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","r1c","1","r1"]' }, { padNet: 'SIG_1' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","r1c","2","r2"]' }, { padNet: 'NET_X' }),
+    rec({ type: 'COMPONENT', id: 'r2c' }, { x: 662, y: 200, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'r2cd' }, { parentId: 'r2c', key: 'Designator', value: 'R2' }),
+    rec({ type: 'ATTR', id: 'r2cf' }, { parentId: 'r2c', key: 'Footprint', value: 'fp_res' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","r2c","1","r1"]' }, { padNet: 'NET_Y' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","r2c","2","r2"]' }, { padNet: 'SIG_2' }),
+    // (4) False-positive guard 1: DNP alternate footprint (Add into BOM = no) sharing same-net pads with C4
+    rec({ type: 'COMPONENT', id: 'c4' }, { x: 1000, y: 200, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'c4d' }, { parentId: 'c4', key: 'Designator', value: 'C4' }),
+    rec({ type: 'ATTR', id: 'c4f' }, { parentId: 'c4', key: 'Footprint', value: 'fp_cap' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","c4","1","p1"]' }, { padNet: 'VCC' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","c4","2","p2"]' }, { padNet: 'VSS' }),
+    rec({ type: 'COMPONENT', id: 'c4dnp' }, { x: 1000, y: 200, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'c4dnpd' }, { parentId: 'c4dnp', key: 'Designator', value: 'C4_ALT' }),
+    rec({ type: 'ATTR', id: 'c4dnpf' }, { parentId: 'c4dnp', key: 'Footprint', value: 'fp_cap' }),
+    rec({ type: 'ATTR', id: 'c4dnpb' }, { parentId: 'c4dnp', key: 'Add into BOM', value: 'no' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","c4dnp","1","p1"]' }, { padNet: 'VCC' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","c4dnp","2","p2"]' }, { padNet: 'VSS' }),
+    // (5) False-positive guard 2: hollow 8-pin TH socket with SMD cap C5 centered inside (pad gap > 40 mil)
+    rec({ type: 'COMPONENT', id: 'j1s' }, { x: 500, y: 650, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'j1sd' }, { parentId: 'j1s', key: 'Designator', value: 'J1' }),
+    rec({ type: 'ATTR', id: 'j1sf' }, { parentId: 'j1s', key: 'Footprint', value: 'fp_sock8' }),
+    rec({ type: 'COMPONENT', id: 'c5in' }, { x: 500, y: 650, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'c5ind' }, { parentId: 'c5in', key: 'Designator', value: 'C5' }),
+    rec({ type: 'ATTR', id: 'c5inf' }, { parentId: 'c5in', key: 'Footprint', value: 'fp_res' }),
+  ].join('\n');
+  fs.writeFileSync(path.join(placeDir, 'pcb', 'place-collision.epcb2'), placeLines);
+  const rPlace = auditProject(placeDir);
+  assert.ok(
+    rPlace.findings.blocker.some((f) => f.rule === 'pcb.place.pad-overlap' && f.message.includes('C2.') && f.message.includes('C3.') && f.message.includes('same-net')),
+    `expected same-net BOM pad-overlap blocker for C2/C3: ${JSON.stringify(rPlace.findings.blocker)}`,
+  );
+  assert.ok(
+    rPlace.findings.blocker.some((f) => f.rule === 'pcb.place.comp-overlap' && f.message.includes('C2') && f.message.includes('C3')),
+    `expected comp-overlap blocker for C2/C3: ${JSON.stringify(rPlace.findings.blocker)}`,
+  );
+  assert.ok(
+    rPlace.findings.warning.some((f) => f.rule === 'pcb.place.pad-crowding' && f.message.includes('C2.') && f.message.includes('U1.')),
+    `expected pad-crowding warning for U1/C2 3 mil gap: ${JSON.stringify(rPlace.findings.warning)}`,
+  );
+  assert.ok(
+    rPlace.findings.blocker.some((f) => f.rule === 'pcb.place.pad-clearance' && f.message.includes('R1.2') && f.message.includes('R2.1')),
+    `expected pad-clearance blocker for R1.2/R2.1 2 mil gap: ${JSON.stringify(rPlace.findings.blocker)}`,
+  );
+  // DNP false-positive guard
+  assert.ok(
+    !rPlace.findings.blocker.some((f) => (f.rule === 'pcb.place.pad-overlap' || f.rule === 'pcb.place.comp-overlap') && f.message.includes('C4_ALT')),
+    `DNP alternate footprint C4_ALT must not trigger overlap blockers: ${JSON.stringify(rPlace.findings.blocker)}`,
+  );
+  // Hollow socket false-positive guard
+  assert.ok(
+    !rPlace.findings.blocker.some((f) => f.rule === 'pcb.place.comp-overlap' && f.message.includes('J1') && f.message.includes('C5')),
+    `SMD cap C5 cleanly inside hollow DIP8 socket J1 must not trigger comp-overlap: ${JSON.stringify(rPlace.findings.blocker)}`,
+  );
+  const placeCraft = evaluatePcbCraft(loadPcbModel(placeDir), { profile: 'hand-solder' });
+  assert.equal(placeCraft.blocked, true, 'placement collision board must be blocked in craft score');
+  assert.equal(placeCraft.effectiveGrade, 'F (BLOCKED)');
+  assert.ok(
+    placeCraft.dimensions.solderability.deductions.some((d) => d.rule === 'craft.solder.pad-crowding'),
+    `expected craft.solder.pad-crowding deduction: ${JSON.stringify(placeCraft.dimensions.solderability.deductions)}`,
+  );
 
   console.log('ALL_PCB_AUDIT_TESTS_PASSED', { dirtyRules: rules.size, bloat60x30: bloat });
 } finally {

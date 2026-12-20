@@ -73,7 +73,8 @@ For `master` mode, also confirm the craft profile: `balanced` *(default)*, `hand
 1. Color power nets first: `easyeda pcb config net-color --role power`.
 2. Establish in order: board outline + corner fillets → mounting holes → origin → mechanical/edge connectors (then `easyeda pcb lock`) → active ICs → decoupling caps (`≤ 2 mm` ideal, `≤ 3 mm` audit warning) → crystal (`≤ 5 mm` + guard ring) → buck hot-loop (same layer) → ESD/TVS directly at connectors → RF chain + full-layer keepout.
 3. Run `easyeda pcb tidy` (review dry-run before `--apply`), then `easyeda pcb layout-lint`.
-4. Capture a fresh dump and verify pin escapes before committing copper:
+4. **Mandatory placement collision gate**: run `node <PLUGIN_DIR>/scripts/pcb-audit.mjs <projectDir> --json` (or against `review/board.json`) and confirm **0** `pcb.place.pad-overlap`, `pcb.place.pad-clearance`, `pcb.place.comp-overlap`, and `pcb.place.pad-crowding` findings before starting any routing.
+5. Capture a fresh dump and verify pin escapes before committing copper:
    ```bash
    easyeda pcb dump --include-copper --out <projectDir>/review/board.json
    easyeda pcb routability --board <projectDir>/review/board.json --out <projectDir>/review/routability.json

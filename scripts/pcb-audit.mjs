@@ -175,6 +175,87 @@ function padsCopperOverlap(a, b) {
   return false;
 }
 
+function boxGap(a, b) {
+  const dx = Math.max(0, a.minX - b.maxX, b.minX - a.maxX);
+  const dy = Math.max(0, a.minY - b.maxY, b.minY - a.maxY);
+  return Math.hypot(dx, dy);
+}
+
+function boxesOverlapDepth(a, b) {
+  const ox = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+  const oy = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
+  return ox > 0 && oy > 0 ? Math.min(ox, oy) : 0;
+}
+
+function samplePadPerimeter(pad) {
+  if (pad.shapeType === 'POLYGON' && Array.isArray(pad.polygon) && pad.polygon.length >= 3) {
+    const pts = [];
+    for (let i = 0; i < pad.polygon.length; i += 1) {
+      const p0 = pad.polygon[i];
+      const p1 = pad.polygon[(i + 1) % pad.polygon.length];
+      pts.push([p0[0], p0[1]]);
+      pts.push([(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2]);
+    }
+    return pts;
+  }
+  const hw = (Number(pad.width) || 0) / 2;
+  const hh = (Number(pad.height) || 0) / 2;
+  const rad = ((Number(pad.angle) || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const toWorld = (lx, ly) => [pad.x + lx * cos - ly * sin, pad.y + lx * sin + ly * cos];
+  const pts = [];
+  if (pad.shapeType === 'ELLIPSE' || pad.shapeType === 'OVAL') {
+    for (let k = 0; k < 16; k += 1) {
+      const th = (Math.PI * 2 * k) / 16;
+      pts.push(toWorld(hw * Math.cos(th), hh * Math.sin(th)));
+    }
+    return pts;
+  }
+  // RECT / ROUNDRECT / default: 4 corners + 4 midpoints + 8 quarter-edge points (16 total)
+  const fracs = [-1, -0.5, 0, 0.5];
+  for (const f of fracs) pts.push(toWorld(hw * f, -hh));
+  for (const f of fracs) pts.push(toWorld(hw, hh * f));
+  for (const f of fracs) pts.push(toWorld(hw * -f, hh));
+  for (const f of fracs) pts.push(toWorld(-hw, hh * -f));
+  return pts;
+}
+
+function padsCopperGap(a, b) {
+  const ba = padBBox(a);
+  const bb = padBBox(b);
+  if (!ba || !bb) return Infinity;
+  if (padsCopperOverlap(a, b)) return 0;
+  const isAxisRect = (p) => p.shapeType === 'RECT' && Math.abs(((Number(p.angle) || 0) % 90)) < 0.5;
+  if (isAxisRect(a) && isAxisRect(b)) return boxGap(ba, bb);
+  let best = Infinity;
+  for (const [x, y] of samplePadPerimeter(a)) {
+    const d = sdfPointToPad(x, y, b);
+    if (d < best) best = d;
+  }
+  for (const [x, y] of samplePadPerimeter(b)) {
+    const d = sdfPointToPad(x, y, a);
+    if (d < best) best = d;
+  }
+  return Math.max(0, best);
+}
+
+function compBodyBBox(comp) {
+  let minX = comp.bbox ? comp.bbox.minX : Infinity;
+  let minY = comp.bbox ? comp.bbox.minY : Infinity;
+  let maxX = comp.bbox ? comp.bbox.maxX : -Infinity;
+  let maxY = comp.bbox ? comp.bbox.maxY : -Infinity;
+  for (const sp of comp.silkPolys || []) {
+    for (const [x, y] of sp.points || []) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+
 function padDistanceEdge(a, b) {
   const centerDist = Math.hypot(a.x - b.x, a.y - b.y);
   const ra = Math.min(a.width, a.height) / 2;
@@ -588,27 +669,55 @@ export function auditPcbModel(model, findings, opts = {}) {
     });
   }
 
-  // 4. Pad-to-pad overlap across distinct components & nets
+  const copperClearanceMil = Math.max(0, Number(opts.clearanceMil ?? model.rules?.clearanceMil ?? 0));
+  const compById = new Map(model.components.map((c) => [c.id, c]));
+
+  // 4a. Pad-to-pad overlap & clearance across distinct components (including same-net BOM collisions!)
+  const diffPadReq = Math.max(copperClearanceMil, 4.5);
+  const samePadReq = 6.0;
+  const maxPadCheckGap = Math.max(diffPadReq, samePadReq);
   const padOverlaps = [];
+  const padClearanceErrors = [];
+  const padCrowdingWarnings = [];
   for (let i = 0; i < model.pads.length; i += 1) {
     const a = model.pads[i];
     if (a.isNpMountHole) continue;
+    const ba = padBBox(a);
+    const compA = compById.get(a.compId);
     for (let j = i + 1; j < model.pads.length; j += 1) {
       const b = model.pads[j];
       if (b.isNpMountHole || a.compId === b.compId) continue;
-      if (a.net && b.net && a.net === b.net) continue;
       if (!layersOverlap(a.layerId, b.layerId)) continue;
-      if (padsCopperOverlap(a, b)) {
-        padOverlaps.push([a, b]);
+      const bb = padBBox(b);
+      if (!ba || !bb) continue;
+      const compB = compById.get(b.compId);
+      const bothBom = compA?.addIntoBom !== false && compB?.addIntoBom !== false;
+      const sameNet = Boolean(a.net && b.net && a.net === b.net);
+      if (!(sameNet && !bothBom) && padsCopperOverlap(a, b)) {
+        padOverlaps.push({ a, b, sameNet });
+        continue;
+      }
+      const bg = boxGap(ba, bb);
+      if (bg >= maxPadCheckGap) continue;
+      if (!sameNet && a.net && b.net) {
+        const gap = padsCopperGap(a, b);
+        if (gap < diffPadReq - 0.1) {
+          padClearanceErrors.push({ a, b, gap });
+        }
+      } else if (sameNet && bothBom) {
+        const gap = padsCopperGap(a, b);
+        if (gap < samePadReq - 0.1) {
+          padCrowdingWarnings.push({ a, b, gap });
+        }
       }
     }
   }
-  for (const [a, b] of padOverlaps.slice(0, 10)) {
+  for (const { a, b, sameNet } of padOverlaps.slice(0, 10)) {
     findings.blocker.push({
       rule: 'pcb.place.pad-overlap',
       file: relName,
       loc: { x: round2((a.x + b.x) / 2), y: round2((a.y + b.y) / 2) },
-      message: `Overlapping pads ${a.ref} (${a.net || 'no-net'}) and ${b.ref} (${b.net || 'no-net'}) on layer ${a.layerId}/${b.layerId}.`,
+      message: `Overlapping pads ${a.ref} (${a.net || 'no-net'}) and ${b.ref} (${b.net || 'no-net'}) on layer ${a.layerId}/${b.layerId}${sameNet ? ' (same-net distinct BOM components collide physically)' : ''}.`,
     });
   }
   if (padOverlaps.length > 10) {
@@ -618,9 +727,90 @@ export function auditPcbModel(model, findings, opts = {}) {
       message: `...and ${padOverlaps.length - 10} additional overlapping pad pair(s).`,
     });
   }
+  for (const { a, b, gap } of padClearanceErrors.slice(0, 10)) {
+    findings.blocker.push({
+      rule: 'pcb.place.pad-clearance',
+      file: relName,
+      loc: { x: round2((a.x + b.x) / 2), y: round2((a.y + b.y) / 2) },
+      message: `Pad clearance violation between ${a.ref} (${a.net}) and ${b.ref} (${b.net}): ${round2(gap)} mil < ${round2(diffPadReq)} mil.`,
+    });
+  }
+  if (padClearanceErrors.length > 10) {
+    findings.blocker.push({
+      rule: 'pcb.place.pad-clearance',
+      file: relName,
+      message: `...and ${padClearanceErrors.length - 10} additional pad clearance violation(s).`,
+    });
+  }
+  for (const { a, b, gap } of padCrowdingWarnings.slice(0, 10)) {
+    findings.warning.push({
+      rule: 'pcb.place.pad-crowding',
+      file: relName,
+      loc: { x: round2((a.x + b.x) / 2), y: round2((a.y + b.y) / 2) },
+      message: `Tight same-net pad spacing (${round2(gap)} mil < ${samePadReq} mil) between distinct BOM components ${a.ref} and ${b.ref} (${a.net}) — solder-bridge / assembly collision risk.`,
+    });
+  }
+  if (padCrowdingWarnings.length > 10) {
+    findings.warning.push({
+      rule: 'pcb.place.pad-crowding',
+      file: relName,
+      message: `...and ${padCrowdingWarnings.length - 10} additional crowded same-net pad pair(s).`,
+    });
+  }
+
+  // 4b. Same-side component body / courtyard overlap across BOM parts
+  const realComps = model.components.filter((c) => c.addIntoBom !== false && c.pads.some((pd) => !pd.isNpMountHole));
+  const bodyBoxes = realComps.map(compBodyBBox);
+  const compOverlaps = [];
+  for (let i = 0; i < realComps.length; i += 1) {
+    const a = realComps[i];
+    const ba = bodyBoxes[i];
+    if (!ba) continue;
+    const aThCount = a.pads.filter((p) => p.isThroughHole).length;
+    for (let j = i + 1; j < realComps.length; j += 1) {
+      const b = realComps[j];
+      const bb = bodyBoxes[j];
+      if (!bb || a.layerId !== b.layerId) continue;
+      const depth = boxesOverlapDepth(ba, bb);
+      if (depth < 4.0) continue;
+      const bThCount = b.pads.filter((p) => p.isThroughHole).length;
+      // Allow SMD parts cleanly tucked inside a hollow multi-row TH socket interior
+      if ((aThCount >= 8 && bThCount === 0) || (bThCount >= 8 && aThCount === 0)) {
+        let minPadGap = Infinity;
+        for (const pa of a.pads) {
+          if (pa.isNpMountHole) continue;
+          const pba = padBBox(pa);
+          if (!pba) continue;
+          for (const pb of b.pads) {
+            if (pb.isNpMountHole) continue;
+            const pbb = padBBox(pb);
+            if (!pbb) continue;
+            const g = boxGap(pba, pbb);
+            if (g < minPadGap) minPadGap = g;
+          }
+        }
+        if (minPadGap >= 12.0) continue;
+      }
+      compOverlaps.push({ a, b, depth });
+    }
+  }
+  for (const { a, b, depth } of compOverlaps.slice(0, 10)) {
+    findings.blocker.push({
+      rule: 'pcb.place.comp-overlap',
+      file: relName,
+      loc: { x: round2((a.x + b.x) / 2), y: round2((a.y + b.y) / 2) },
+      message: `Component bodies/courtyards overlap: ${a.designator} and ${b.designator} on layer ${a.layerId} (overlap depth ${round2(depth)} mil / ${milToMm(depth)} mm).`,
+    });
+  }
+  if (compOverlaps.length > 10) {
+    findings.blocker.push({
+      rule: 'pcb.place.comp-overlap',
+      file: relName,
+      message: `...and ${compOverlaps.length - 10} additional overlapping component body pair(s).`,
+    });
+  }
 
   // 5. 检查异网铜线之间的真实几何间距。离线路由器不能只依赖栅格占用，必须在落盘前拦截实际相交。
-  const copperClearanceMil = Math.max(0, Number(opts.clearanceMil ?? model.rules?.clearanceMil ?? 0));
   const collisionLimit = Math.max(1, Number(opts.maxCopperCollisions) || 40);
   let collisionCount = 0;
   const addCopperCollision = (a, b, gapMil, kind, x, y) => {

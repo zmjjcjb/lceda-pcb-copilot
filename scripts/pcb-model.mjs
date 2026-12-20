@@ -1231,6 +1231,15 @@ export function extractPcbModelFromBoardDump(dump, fileName = 'board.json') {
       compPads.push(pad);
       allPads.push(pad);
     }
+    const compPadBoxes = compPads.map(padBBox).filter(Boolean);
+    const compBBox = c.bbox || (compPadBoxes.length > 0
+      ? {
+          minX: Math.min(...compPadBoxes.map((b) => b.minX)),
+          minY: Math.min(...compPadBoxes.map((b) => b.minY)),
+          maxX: Math.max(...compPadBoxes.map((b) => b.maxX)),
+          maxY: Math.max(...compPadBoxes.map((b) => b.maxY)),
+        }
+      : { minX: round3(c.x) - 10, minY: round3(c.y) - 10, maxX: round3(c.x) + 10, maxY: round3(c.y) + 10 });
     components.push({
       id: c.primitiveId || des,
       designator: des,
@@ -1243,7 +1252,8 @@ export function extractPcbModelFromBoardDump(dump, fileName = 'board.json') {
       y: round3(c.y),
       angle: Number(c.rotation ?? 0),
       locked: Boolean(c.locked),
-      bbox: c.bbox || null,
+      addIntoBom: c.addIntoBom !== false,
+      bbox: compBBox,
       pads: compPads,
       silkPolys: [],
     });
