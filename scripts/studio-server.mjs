@@ -64,7 +64,7 @@ const __dirname = path.dirname(__filename);
 const UI_DIR = path.join(__dirname, 'studio-ui');
 
 export const STUDIO_SERVICE = 'pcb-studio';
-export const STUDIO_VERSION = '2.0.0';
+export const STUDIO_VERSION = '2.1.0';
 export const DEFAULT_PORT = 5180;
 export const DEFAULT_HOST = '127.0.0.1';
 const MAX_BODY_BYTES = 2 * 1024 * 1024;

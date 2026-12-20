@@ -2,7 +2,7 @@
   "name": "lceda-pcb-copilot",
   "displayName": "JLCEDA Pro PCB Copilot",
   "description": "Six-stage interactive JLCEDA Pro PCB design workspace & plugin: workspace-first projects/ layout, zero-dependency offline HTML supervision Studio, quota-smart micu-knowledge LCSC BOM & datasheet verification, modular schematic capture, 3-tier SPICE verification, ordered PCB layout/routing/craft scoring, and lceda-pro manufacturing export.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": {
     "name": "zmjjcjb",
     "url": "https://github.com/zmjjcjb"

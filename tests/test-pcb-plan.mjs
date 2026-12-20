@@ -73,6 +73,15 @@ assert.throws(
   () => compilePcbPlan({ ...critIr, meta: { ...critIr.meta, pcbRouteMode: 'bogus' } }),
   /Invalid meta.pcbRouteMode/,
 );
+const legacyPairIr = {
+  pcb: {
+    stackup: { layers: 2 },
+    diffPairs: [{ name: 'USB', pos: 'USB_DP', neg: 'USB_DM' }],
+  },
+};
+assert.equal(validatePcbSpec(legacyPairIr).ok, true, 'legacy pos/neg diff-pair aliases should validate');
+assert.deepEqual(collectCriticalNets(legacyPairIr.pcb), ['USB_DM', 'USB_DP']);
+assert.ok(compilePcbPlan(legacyPairIr).cliScript.includes('--positive \'USB_DP\' --negative \'USB_DM\''));
 const vBadCrit = validatePcbSpec({ pcb: { stackup: { layers: 2 }, criticalNets: ['VBUS', '', 'VBUS'] } });
 assert.equal(vBadCrit.ok, false);
 assert.ok(vBadCrit.warnings.some((w) => w.includes('Duplicate net "VBUS"')));

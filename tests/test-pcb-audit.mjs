@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { auditProject, formatMarkdownReport } from '../scripts/eprj3-audit.mjs';
-import { ellipseToOvalMaxBloat, sdfEllipseLocal, sdfOvalLocal } from '../scripts/pcb-model.mjs';
+import { ellipseToOvalMaxBloat, expandEdaPath, loadPcbModel, pointsBBox, sdfEllipseLocal, sdfOvalLocal } from '../scripts/pcb-model.mjs';
 
 const rec = (head, body) => `${JSON.stringify(head)}||${JSON.stringify(body)}|`;
 
@@ -15,6 +15,8 @@ assert.ok(Math.abs(sdfEllipseLocal(40, 0, 30, 15) - 10) < 1e-6, 'distance outsid
 assert.equal(ellipseToOvalMaxBloat(60, 60), 0, 'circle bloat is 0');
 const bloat = ellipseToOvalMaxBloat(60, 30);
 assert.ok(bloat > 1 && bloat < 5, `expected realistic bloat for 60x30 ellipse, got ${bloat}`);
+const pourRect = pointsBBox(expandEdaPath(['R', 20, 1358, 1685, 1338, 0, 50]));
+assert.deepEqual(pourRect, { minX: 20, minY: 20, maxX: 1705, maxY: 1358 }, 'R paths use top-left Y and extend downward in PCB coordinates');
 // Every point inside ellipse must also be inside OVAL of same (w,h)
 for (let deg = 0; deg <= 90; deg += 5) {
   const rad = (deg * Math.PI) / 180;
@@ -61,10 +63,17 @@ try {
     rec({ type: 'ATTR', id: 'c1f' }, { parentId: 'cap1', key: 'Footprint', value: 'fp_c' }),
     rec({ type: 'PAD_NET', id: '["PAD_NET","cap1","1","c1"]' }, { padNet: '3V3' }),
     rec({ type: 'PAD_NET', id: '["PAD_NET","cap1","2","c2"]' }, { padNet: 'GND' }),
-    rec({ type: 'LINE', id: 'l1' }, { netName: '3V3', layerId: 1, startX: 360, startY: 500, endX: 280, endY: 500, width: 16 }),
+    // Approach C1.1 from below so the 3V3 trace does not pass through C1.2.
+    rec({ type: 'LINE', id: 'l1a' }, { netName: '3V3', layerId: 1, startX: 360, startY: 500, endX: 360, endY: 560, width: 16 }),
+    rec({ type: 'LINE', id: 'l1b' }, { netName: '3V3', layerId: 1, startX: 360, startY: 560, endX: 280, endY: 560, width: 16 }),
+    rec({ type: 'LINE', id: 'l1c' }, { netName: '3V3', layerId: 1, startX: 280, startY: 560, endX: 280, endY: 500, width: 16 }),
     rec({ type: 'VIA', id: 'v1' }, { netName: 'GND', centerX: 310, centerY: 450, holeDiameter: 12, viaDiameter: 24, viaType: 'SUTURE' }),
   ].join('\n');
   fs.writeFileSync(path.join(cleanDir, 'pcb', 'clean.epcb2'), cleanLines);
+  fs.writeFileSync(path.join(cleanDir, 'pcb', 'PCB1.epcb2'), rec({ type: 'DOCHEAD' }, { docType: 'PCB', uuid: 'empty' }));
+
+  const selected = loadPcbModel(cleanDir);
+  assert.equal(selected.file, 'clean.epcb2', 'directory loading must ignore empty historical PCB files');
 
   const rClean = auditProject(cleanDir);
   assert.equal(rClean.counts.blocker, 0, `expected 0 blockers on clean4l: ${JSON.stringify(rClean.findings.blocker)}`);
@@ -157,6 +166,7 @@ try {
     'pcb.dfm.acute-angle',
     'pcb.dfm.dangling-track',
     'pcb.dfm.power-width',
+    'pcb.conn.copper-clearance',
     'pcb.emc.decoupling-distance',
     'pcb.emc.crystal-distance',
     'pcb.emc.diffpair-skew',
@@ -165,6 +175,34 @@ try {
     assert.ok(rules.has(expected), `Expected rule "${expected}" to fire; got: ${[...rules].join(', ')}`);
   }
   assert.equal(rDirty.pcbs[0].metrics.oblongEllipsePadCount, 2);
+
+  // 3b. Verify segmentPadGap bbox margin catches tracks passing 2 mil outside a different-net pad bbox
+  const gapDir = path.join(tmpRoot, 'padgap');
+  fs.mkdirSync(path.join(gapDir, 'pcb'), { recursive: true });
+  fs.writeFileSync(path.join(gapDir, 'padgap.eprj3'), '{}');
+  const gapLines = [
+    rec({ type: 'DOCHEAD' }, { docType: 'FOOTPRINT', uuid: 'fp_sq' }),
+    rec({ type: 'META', id: 'META' }, { title: 'SQ' }),
+    rec({ type: 'PAD', id: 'p1' }, { num: '1', layerId: 1, centerX: 0, centerY: 0, defaultPad: { padType: 'RECT', width: 40, height: 40 } }),
+    rec({ type: 'DOCHEAD' }, { docType: 'PCB', uuid: 'pcbg' }),
+    rec({ type: 'META', id: 'META' }, { title: 'PadGap' }),
+    rec({ type: 'LAYER', id: '["LAYER",1]' }, { layerType: 'TOP', layerName: 'Top', use: true }),
+    rec({ type: 'LAYER', id: '["LAYER",2]' }, { layerType: 'BOTTOM', layerName: 'Bottom', use: true }),
+    rec({ type: 'RULE', id: '["RULE","CLEARANCE"]' }, { clearanceMil: 5 }),
+    rec({ type: 'POLY', id: 'out1' }, { layerId: 11, width: 6, path: [0, 0, 'L', 500, 0, 500, 500, 0, 500, 0, 0] }),
+    rec({ type: 'COMPONENT', id: 'u1' }, { x: 200, y: 200, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'u1d' }, { parentId: 'u1', key: 'Designator', value: 'U1' }),
+    rec({ type: 'ATTR', id: 'u1f' }, { parentId: 'u1', key: 'Footprint', value: 'fp_sq' }),
+    rec({ type: 'PAD_NET', id: '["PAD_NET","u1","1","p1"]' }, { padNet: 'NET_A' }),
+    // Pad occupies x in [180,220], y in [180,220]; 6 mil track at y=225 leaves edge clearance = 225 - 3 - 220 = 2 mil < 5 mil
+    rec({ type: 'LINE', id: 'lg1' }, { netName: 'NET_B', layerId: 1, startX: 100, startY: 225, endX: 300, endY: 225, width: 6 }),
+  ].join('\n');
+  fs.writeFileSync(path.join(gapDir, 'pcb', 'padgap.epcb2'), gapLines);
+  const rGap = auditProject(gapDir);
+  assert.ok(
+    rGap.findings.blocker.some((f) => f.rule === 'pcb.conn.copper-clearance' && f.message.includes('NET_B') && f.message.includes('NET_A')),
+    `expected copper-clearance blocker for 2 mil track-to-pad gap, got: ${JSON.stringify(rGap.findings.blocker)}`,
+  );
 
   // 4. Baseline diff detecting moved locked component
   const movedDir = path.join(tmpRoot, 'moved');

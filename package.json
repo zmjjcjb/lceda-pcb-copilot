@@ -1,6 +1,6 @@
 {
   "name": "lceda-pcb-copilot",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "description": "Six-stage interactive AI PCB design workspace & plugin, offline HTML supervision studio, MCP bridges, deterministic eprj3 auditor, offline ELLIPSE-native PCB router, trial ledger, and modular skills for JLCEDA Pro (EasyEDA Pro).",

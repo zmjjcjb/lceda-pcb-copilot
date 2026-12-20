@@ -1057,6 +1057,23 @@ export function auditProject(targetPath, opts = {}) {
     throw new Error(`Unsupported target (expected .eprj3 folder, .eprj3, .esch2, or .epcb2): ${abs}`);
   }
 
+  // JLCEDA 项目常在重建 PCB2 后保留空的 PCB1.epcb2。有实际几何时忽略
+  // 历史空文档，避免审查和路由工具选错板子。
+  if (epcbFiles.length > 1) {
+    const usable = epcbFiles.filter((file) => {
+      try {
+        const parsed = parseDocumentSections(file);
+        const pcb = parsed.sections.find((s) => s.docType === 'PCB');
+        return Boolean(
+          pcb && pcb.records.some((r) => ['COMPONENT', 'PAD_NET', 'LINE', 'VIA', 'POUR', 'POURED', 'POLY'].includes(r.head?.type)),
+        );
+      } catch {
+        return true;
+      }
+    });
+    if (usable.length > 0) epcbFiles = usable;
+  }
+
   const findings = { blocker: [], warning: [], info: [], pass: [] };
   const allSchComps = new Map();
   const parsedSchFiles = [];

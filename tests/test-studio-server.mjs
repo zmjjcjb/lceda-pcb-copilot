@@ -77,7 +77,7 @@ try {
   // 2. Health & projects discovery
   const health = await (await fetch(`${base}/api/health`)).json();
   assert.equal(health.service, 'pcb-studio');
-  assert.equal(health.version, '2.0.0');
+  assert.equal(health.version, '2.1.0');
   assert.equal(health.mode, 'hub');
 
   const list = await (await fetch(`${base}/api/projects`)).json();

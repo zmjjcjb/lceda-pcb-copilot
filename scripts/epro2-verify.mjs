@@ -155,6 +155,7 @@ export function verifyArchive(archivePath, { configPath, requireSchematic = true
   let pcbCount = 0;
   let docTypeCounts = {};
   let pcbPrimitives = null;
+  let tombstonesSkipped = 0;
 
   if (entries.has('project2.json')) {
     format = 'epro2';
@@ -171,10 +172,15 @@ export function verifyArchive(archivePath, { configPath, requireSchematic = true
       const prims = { COMPONENT: 0, LINE: 0, VIA: 0, POUR: 0, POURED: 0, REGION: 0 };
       for (const rawLine of epruText.split(/\r?\n/)) {
         const line = rawLine.trim();
-        if (!line || !line.includes('||')) continue;
+        if (!line || !line.includes('||') || line === '|||') continue;
         const sep = line.indexOf('||');
         const head = JSON.parse(line.slice(0, sep));
-        const body = JSON.parse(line.slice(sep + 2).replace(/\|+$/, ''));
+        const bodyRaw = line.slice(sep + 2).replace(/\|+$/, '');
+        if (!bodyRaw) {
+          tombstonesSkipped += 1;
+          continue;
+        }
+        const body = JSON.parse(bodyRaw);
         if (head.type === 'DOCHEAD') {
           curDocType = body.docType || 'UNKNOWN';
           docTypeCounts[curDocType] = (docTypeCounts[curDocType] || 0) + 1;
@@ -249,6 +255,7 @@ export function verifyArchive(archivePath, { configPath, requireSchematic = true
     pcbCount,
     docTypeCounts,
     pcbPrimitives,
+    tombstonesSkipped,
     blockers,
     warnings,
     info,

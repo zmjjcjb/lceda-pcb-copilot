@@ -8,6 +8,7 @@
  *   - rules: { minTraceMil, defTraceMil, clearanceMil, viaDrillMil, viaOdMil, copperToEdgeMil, powerTraceMil }
  *   - lockedComponents: ["J1", "H1", ...]
  *   - diffPairs: [{ name, positive, negative, impedanceOhm?, maxSkewMil? }]
+ *     Legacy `pos` / `neg` names are accepted as aliases for positive/negative.
  *   - netClasses: [{ name, widthMil, clearanceMil?, nets: [...] }]
  *   - keepouts: [{ name, layers: [1,2], prohibit: ["COPPER","VIA"], rectMm: [x0, y0, x1, y1] }]
  *   - stitchingVias: { net: "GND", pitchMm: 3, drillMil?: 12, odMil?: 24, marginMm?: 1.5 }
@@ -26,14 +27,22 @@ const VALID_PROHIBIT = new Set(['COPPER', 'VIA', 'TRACK', 'ALL']);
 const VALID_EDGES = new Set(['top', 'bottom', 'left', 'right', 'corner', 'center']);
 const VALID_ROUTE_MODES = new Set(['router', 'hybrid', 'manual']);
 
+function diffPairNets(dp) {
+  return {
+    positive: dp?.positive ?? dp?.pos,
+    negative: dp?.negative ?? dp?.neg,
+  };
+}
+
 export function collectCriticalNets(pcb) {
   const out = new Set();
   for (const n of pcb?.criticalNets || []) {
     if (typeof n === 'string' && n.trim()) out.add(n.trim());
   }
   for (const dp of pcb?.diffPairs || []) {
-    if (typeof dp?.positive === 'string' && dp.positive.trim()) out.add(dp.positive.trim());
-    if (typeof dp?.negative === 'string' && dp.negative.trim()) out.add(dp.negative.trim());
+    const { positive, negative } = diffPairNets(dp);
+    if (typeof positive === 'string' && positive.trim()) out.add(positive.trim());
+    if (typeof negative === 'string' && negative.trim()) out.add(negative.trim());
   }
   return [...out].sort();
 }
@@ -92,14 +101,15 @@ export function validatePcbSpec(irOrSpec) {
   const dpNames = new Set();
   const dpNets = new Set();
   for (const dp of pcb.diffPairs || []) {
-    if (!dp.name || !dp.positive || !dp.negative) {
-      errors.push(`diffPair entry requires name, positive, and negative: ${JSON.stringify(dp)}`);
+    const { positive, negative } = diffPairNets(dp);
+    if (!dp.name || !positive || !negative) {
+      errors.push(`diffPair entry requires name, positive/pos, and negative/neg: ${JSON.stringify(dp)}`);
       continue;
     }
-    if (dp.positive === dp.negative) errors.push(`diffPair "${dp.name}" positive and negative nets cannot be identical.`);
+    if (positive === negative) errors.push(`diffPair "${dp.name}" positive and negative nets cannot be identical.`);
     if (dpNames.has(dp.name)) errors.push(`Duplicate diffPair name "${dp.name}".`);
     dpNames.add(dp.name);
-    for (const n of [dp.positive, dp.negative]) {
+    for (const n of [positive, negative]) {
       if (dpNets.has(n)) errors.push(`Net "${n}" appears in more than one diffPair.`);
       dpNets.add(n);
     }
@@ -212,7 +222,8 @@ export function compilePcbPlan(irOrSpec, { projectName = '' } = {}) {
   if (Array.isArray(pcb.diffPairs) && pcb.diffPairs.length > 0) {
     cli.push(`# 3. Declare differential pairs BEFORE routing`);
     for (const dp of pcb.diffPairs) {
-      cli.push(`easyeda pcb diff-pair create --name ${psQuote(dp.name)} --positive ${psQuote(dp.positive)} --negative ${psQuote(dp.negative)}`);
+      const { positive, negative } = diffPairNets(dp);
+      cli.push(`easyeda pcb diff-pair create --name ${psQuote(dp.name)} --positive ${psQuote(positive)} --negative ${psQuote(negative)}`);
     }
     cli.push('');
   }
@@ -264,7 +275,7 @@ export function compilePcbPlan(irOrSpec, { projectName = '' } = {}) {
     } else {
       cli.push(`# Step A — route power trunks, Buck hot-loops, decoupling, crystal & diff-pairs first, then lock their copper.`);
     }
-    cli.push(`# Step B — batch-route remaining nets (locked nets auto-skipped; --skip-critical-from also protects declared criticalNets/diffPairs):`);
+    cli.push(`# Step B — batch-route remaining nets (existing locked copper is preserved; --skip-critical-from also protects declared criticalNets/diffPairs):`);
     cli.push(`# node <PLUGIN_DIR>/scripts/pcb-route.mjs solve <projectDir> --skip-critical-from <projectDir>/design-ir.json --out <projectDir>/review/plan.json --step-mil 10`);
     cli.push(`# easyeda pcb plan-apply --plan <projectDir>/review/plan.json --layer-map "0=1,1=2" --project-uuid <uuid> --dry-run`);
   }

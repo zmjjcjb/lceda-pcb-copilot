@@ -91,6 +91,7 @@ try {
     '{"type":"COMPONENT","id":"c0"}||{}|',
     '{"type":"POUR","id":"po1"}||{}|',
     '{"type":"POURED","id":"pd1"}||{}|',
+    '{"type":"LINE","id":"deleted-line"}|||',
   ].join('\n');
 
   // 1. Clean .epro2 with bit-3 data descriptor inside APP_PROJECT_DIR
@@ -104,6 +105,7 @@ try {
   assert.equal(rOk.warnings.length, 0);
   assert.equal(rOk.schematicPageCount, 1);
   assert.equal(rOk.pcbPrimitives.COMPONENT, 1);
+  assert.equal(rOk.tombstonesSkipped, 1);
 
   // 2. Title mismatch + PCB-only + outside APP_PROJECT_DIR
   const pcbOnlyEpru = '{"type":"DOCHEAD"}||{"docType":"PCB","uuid":"b1"}|\n{"type":"POUR","id":"po1"}||{}|';

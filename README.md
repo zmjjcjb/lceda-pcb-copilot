@@ -6,7 +6,7 @@
 
 **面向嘉立创 EDA 专业版（JLCEDA Pro V4）的开源 AI PCB 设计工作区与插件（Antigravity / Claude Code / Codex / Cursor）**
 
-[![Version](https://img.shields.io/badge/version-2.0.0-0ea5e9.svg)](plugin.json)
+[![Version](https://img.shields.io/badge/version-2.1.0-0ea5e9.svg)](plugin.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10b981.svg)](LICENSE)
 [![MCP Tools](https://img.shields.io/badge/MCP-3_servers_%7C_29_tools-6366f1.svg)](#mcp-兼容性说明为什么需要短键名与桥接)
 [![Skills](https://img.shields.io/badge/skills-9_modular-8b5cf6.svg)](#模块化-skill-一览)
@@ -14,28 +14,32 @@
 
 **[3 分钟快速上手（5 步图文版 Quick Start）→](docs/QUICK_START.md)**
 
-[效果一览](#效果一览实拍界面与真实工程产出) · [离线监督工作台](#离线-html-监督工作台pcb-copilot-studio) · [六阶段工作流](#六阶段工作流) · [PCB 双轴模式](#pcb-双轴模式质量轴--布线画法轴必须主动提醒) · [快速开始](#快速开始windows) · [目录结构](#目录结构)
+[效果一览](#效果一览动态演示实拍界面与真实工程产出) · [离线监督工作台](#离线-html-监督工作台pcb-copilot-studio) · [六阶段工作流](#六阶段工作流) · [PCB 双轴模式](#pcb-双轴模式质量轴--布线画法轴必须主动提醒) · [快速开始](#快速开始windows) · [目录结构](#目录结构)
 
 </div>
 
+<p align="center">
+  <img src="docs/images/promo-cover.jpg" alt="JLCEDA Pro PCB Copilot v2.0 宣传主视觉" width="96%" />
+</p>
+
 <table>
   <tr>
-    <td width="52%" align="center">
-      <img src="docs/images/studio-hub.png" alt="PCB Copilot Studio 工程大厅" width="100%" /><br/>
-      <sub><b>离线 HTML 监督工作台（PCB Copilot Studio v2.0）</b> · 零 CDN / 本地实时同步</sub>
+    <td width="50%" align="center">
+      <img src="docs/images/demo-sch-assembly.gif" alt="新版零遮挡原理图四模块 3D 拆解磁吸合体与 Before/After 对比" width="100%" /><br/>
+      <sub><b>模块化原理图 3D 拆解合体 & Before/After 重绘</b> · A4 蓝灰虚线四分区、原生 <code>.esch2</code> 零叠字</sub>
     </td>
-    <td width="48%" align="center">
-      <img src="docs/images/esp32-3d-hero.png" alt="ESP32-C3 记录仪 3D 成品渲染" width="100%" /><br/>
-      <sub><b>嘉立创专业版 WebGPU 3D 成品渲染</b> · ESP32-C3 温湿度记录仪（2L）</sub>
+    <td width="50%" align="center">
+      <img src="docs/images/demo-pcb-3d-stack.gif" alt="4 层 PCB 真 3D 等轴爆炸视图与 3V3 网络高亮" width="100%" /><br/>
+      <sub><b>4 层 PCB 立体爆炸透视 & 离线寻路</b> · 零 npm 依赖多层 A*、原生精确 <code>ELLIPSE</code> 焊盘避让</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## 效果一览（实拍界面与真实工程产出）
+## 效果一览（动态演示、实拍界面与真实工程产出）
 
-> 以下所有截图与渲染图均由本仓库内置脚本、`PCB Copilot Studio`、LTspice 26.2 与嘉立创 EDA 专业版 V4.1 真实生成。
+> 以下所有动图、截图与渲染图均由本仓库内置脚本、`PCB Copilot Studio v2.0`、LTspice 26.2 与嘉立创 EDA 专业版 V4.1 真实工程产出。
 
 ### 1. 阶段确认闸门、供电树折算与手册页码取证
 
@@ -53,14 +57,22 @@
 </table>
 
 <details>
-<summary><b>展开查看：离线 PDF 数据手册页码直达（<code>#page=N</code> 弹窗取证）</b></summary>
-<p align="center">
-  <img src="docs/images/studio-pdf-modal.png" alt="SY8088AAC 数据手册第 2 页弹窗预览" width="92%" /><br/>
-  <sub>点击候选卡或 BOM 中的 <code>查看手册 P.2</code> 按钮，零外网 CDN 直接在浏览器内嵌定位本地 PDF 对应页核对引脚与公式</sub>
-</p>
+<summary><b>展开查看：离线工程大厅 & 浏览器内置 PDF 数据手册原页弹窗（<code>#page=N</code>）</b></summary>
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/studio-hub.png" alt="PCB Copilot Studio 工程大厅" width="100%" /><br/>
+      <sub><b>PCB Copilot Studio v2.0 工程大厅</b>：集中管理本地 <code>projects/</code> 多板工程，零外网 CDN</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/studio-pdf-modal.png" alt="SY8088AAC 数据手册第 2 页弹窗预览" width="100%" /><br/>
+      <sub><b>离线 PDF 手册原页直达</b>：点击 <code>查看手册 P.2</code> 直接在弹窗内定位本地 PDF 引脚图与公式</sub>
+    </td>
+  </tr>
+</table>
 </details>
 
-### 2. 原理图美化 Before / After 对比（原生 `.esch2` 导出）
+### 2. 原理图美化 Before / After 对比 & 新版零遮挡原生原理图
 
 <table>
   <tr>
@@ -73,15 +85,10 @@
       <sub><b>优化后</b>：A4 蓝灰虚线四分区、标准电路符号、绿色 NC 标全、T 节点自动拆线、<code>eprj3-audit</code> 0 Blocker / 0 Warning</sub>
     </td>
   </tr>
-</table>
-
-### 3. 自动编译系统框图与零重影详细原理图
-
-<table>
   <tr>
     <td width="50%" align="center">
       <img src="docs/images/studio-sch-p1.png" alt="P1 系统框图离线矢量预览" width="100%" /><br/>
-      <sub><b>P1 系统框图（<code>design-ir.json</code> 自动编译）</b>：多行自适应换行、矢量滚轮缩放与草稿水印切换</sub>
+      <sub><b>P1 系统框图（<code>design-ir.json</code> 自动编译）</b>：多行自适应标签防贴边、滚轮缩放与草稿水印切换</sub>
     </td>
     <td width="50%" align="center">
       <img src="docs/images/esp32-sch-native.png" alt="ESP32-C3 记录仪原生原理图" width="100%" /><br/>
@@ -90,12 +97,12 @@
   </tr>
 </table>
 
-### 4. 三层 SPICE 闭环仿真 & 离线 PCB 分层 / 网络高亮
+### 3. 三层 SPICE 仿真闭环 & 离线 PCB 分层 / 网络高亮
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="docs/images/spice-buck-en.png" alt="LTspice 5V 转 3.3V 瞬态与 EN 延时波形" width="100%" /><br/>
+      <img src="docs/images/demo-spice-live.gif" alt="LTspice 26.2 5V 转 3.3V 瞬态与 EN 延时实测波形动图" width="100%" /><br/>
       <sub><b>Stage 4 LTspice 26.2 瞬态验证</b>：350 mA Wi-Fi TX 突跌 <code>3.178 V &gt; 3.00 V</code>、EN 复位延时 <code>2.45 ms</code> 全项达标</sub>
     </td>
     <td width="50%" align="center">
@@ -105,7 +112,15 @@
   </tr>
 </table>
 
-### 5. PCB 大师 6 维工艺评分 & 网页落针审图闭环
+<details>
+<summary><b>展开查看：LTspice 26.2 原始高分辨率仿真报告图</b></summary>
+<p align="center">
+  <img src="docs/images/spice-buck-en.png" alt="LTspice 5V 转 3.3V 同步降压瞬态与 EN 复位验证原图" width="90%" /><br/>
+  <sub>包含主电源轨、350 mA 突发瞬间局部放大与动态负载电流激励实测结果</sub>
+</p>
+</details>
+
+### 4. PCB 大师 6 维工艺评分 & 副屏落针实改闭环
 
 <table>
   <tr>
@@ -114,13 +129,25 @@
       <sub><b>PCB 大师 6 维定量评分（94.2 / 100 · A 级）</b>：覆盖走线美学、回流、焊接友好、布局、过孔与丝印，支持 4 档画像切换</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/images/studio-pin-resolved.png" alt="网页点选落针批注与 AI 闭环修改" width="100%" /><br/>
-      <sub><b>人机审图闭环</b>：网页点击落针留批注（不改源文件）→ AI 修改原生 <code>.epcb2</code> 移出 J1 丝印 → 丝印分升至 100/100 并标记已处理</sub>
+      <img src="docs/images/demo-pin-fix.gif" alt="网页 3D 落针批注与 AI 实改原生 .epcb2 动图" width="100%" /><br/>
+      <sub><b>副屏落针审图闭环</b>：网页落针留批注（不改源文件）→ AI 实改原生 <code>.epcb2</code> 挪移 J1 丝印 → 丝印 100/100，总分 <code>94.2 → 94.5 A</code></sub>
     </td>
   </tr>
 </table>
 
-### 6. 双示例板 3D 实物渲染（2 层新建 & 4 层成熟验证）
+<details>
+<summary><b>展开查看：修改完成后的 Studio 审图闭环高清原图</b></summary>
+<p align="center">
+  <img src="docs/images/studio-pin-resolved.png" alt="网页点选落针批注与 AI 闭环修改高清截图" width="92%" />
+</p>
+</details>
+
+### 5. 双示例板 3D 实物渲染与门禁交付（2 层新建 & 4 层成熟验证）
+
+<p align="center">
+  <img src="docs/images/demo-dual-3d.gif" alt="双示例板 WebGPU 3D 旋转展示与交付产物" width="92%" /><br/>
+  <sub><b>双板 WebGPU 真实 3D 成品预览</b> · 过门禁才放行 <code>exports/verified/</code>（Gerber / BOM / PnP / STEP / 4 份确定性报告 / 离线 HTML 快照）</sub>
+</p>
 
 <table>
   <tr>
@@ -185,7 +212,7 @@
 | 画法 | 速度 / Token | 下限 / 上限 | 执行方式与护栏 |
 |---|---|---|---|
 | **`router`（布线器）** | **快、极省 token** | **下限高** | `pcb-route.mjs solve`（或 `normalize-board` + `easyeda pcb route solve`）批量求解，SVG 预览后 `plan-apply` 回读对账 |
-| **`hybrid`（混合，推荐）** | 中等偏快（较手绘省 ~70–80% token） | **兼顾下限与上限** | 关键网（电源干线、Buck 热回路、去耦、晶振、差分对、`pcb.criticalNets`）先精控/手绘并**锁定**，其余普通网走 `pcb-route.mjs solve --skip-critical-from design-ir.json`（自动跳过已锁铜皮/过孔） |
+| **`hybrid`（混合，推荐）** | 中等偏快（较手绘省 ~70–80% token） | **兼顾下限与上限** | 关键网（电源干线、Buck 热回路、去耦、晶振、差分对、`pcb.criticalNets`）先精控/手绘并**锁定**，其余普通网走 `pcb-route.mjs solve --skip-critical-from design-ir.json`（保留已锁铜皮/过孔，同时补齐同网断点） |
 | **`manual`（AI 手绘）** | **慢、耗 token** | **上限最高** | 逐网/逐段规划 `pcb track` / `pcb via`；**强制单网 2–3 次止损**（回布局或转交求解器）并先做 `pcb route check` 离线复验 |
 
 > 常见搭配：`standard` + `router`（最快最省验证板） · `master` + `hybrid`（日常主力推荐） · `master` + `manual`（比赛/展示板，带止损）。
@@ -237,7 +264,7 @@ design-ir.json（单一真源：需求/状态机/模块/供电树/BOM/延后项/
 | `scripts/eprj3-audit.mjs` | 确定性 `.eprj3`/`.esch2`/`.epcb2` 静态审查器（穿本体、压线/压框、标题栏避让、T 节点、悬空脚/NC、SCH↔PCB、DFM/EMC、Gerber）+ `--baseline` 语义 Diff（`new` vs `preexisting`、断网/换件引脚变化、冻结约束） | `node scripts/eprj3-audit.mjs <proj> --baseline <old> --frozen footprints,interfaces --strict` |
 | `scripts/sch-beautify.mjs` | 原理图美化 JSON 校验、`decouplingBanks`/`arrays` 批量排版、自动 T 节点拆线与 JLCEDA Pro 4.1 `invoke` JS 生成器 | `node scripts/sch-beautify.mjs examples/carrier-v2-beautify.json --out apply.js` |
 | `scripts/pcb-model.mjs` / `pcb-audit.mjs` | 统一 `.epcb2`/`board.json` 几何模型（精确 `ELLIPSE`/`OVAL`/`RECT` SDF、4L+ 叠层识别）与深度 PCB 静态检查（断网、焊盘重叠、板边净空、盘中孔、锐角、悬空线、丝印压焊盘、去耦/晶振距离、差分等长、长椭圆焊盘计数） | `node scripts/pcb-audit.mjs <proj> --json` |
-| `scripts/pcb-route.mjs` | `normalize-board`（无损将长椭圆 `ELLIPSE` 外包为 `OVAL` 解决 `easyeda-agent v1.26.2` 报错）、`solve`（零依赖离线多层 45° A* + PathFinder 拆线重布，原生 `ELLIPSE` SDF，默认跳过已锁铜皮/过孔并支持 `--skip-critical-from`）、`dsn-audit`、`ses-to-plan` | `node scripts/pcb-route.mjs solve <proj> --skip-critical-from design-ir.json --out plan.json` |
+| `scripts/pcb-route.mjs` | `normalize-board`（无损将长椭圆 `ELLIPSE` 外包为 `OVAL` 解决 `easyeda-agent v1.26.2` 报错）、`solve`（零依赖离线多层 45° A* + PathFinder 拆线重布，原生 `ELLIPSE` SDF，增量模式保留已锁铜皮/过孔并补齐同网断点，输出几何预检结果，支持 `--skip-critical-from`）、`dsn-audit`、`ses-to-plan` | `node scripts/pcb-route.mjs solve <proj> --skip-critical-from design-ir.json --out plan.json` |
 | `scripts/pcb-trials.mjs` | PCB 试布与回滚台账（`begin-round` / `record` / `list` / `adopt` / `discard` / `rollback-round` / `export-md`，存于 `.lceda-trials/`；支持 `--mode standard|master`、`--route-mode router|hybrid|manual`、`--profile` 与 `--no-craft`） | `node scripts/pcb-trials.mjs list <proj>` |
 | `scripts/pcb-render-svg.mjs` | 离线 2D PCB→SVG 渲染（暗/亮主题、分层过滤、`--ratsnest`、`--plan`、`--highlight-net`、`--highlight-file`、`--watermark`） | `node scripts/pcb-render-svg.mjs <proj> --ratsnest --out pcb.svg` |
 | `scripts/pcb-plan.mjs` | `design-ir.json` `pcb` 约束块校验与 `easyeda` CLI / `invoke` JS 计划编译器 | `node scripts/pcb-plan.mjs validate design-ir.json` |
@@ -439,8 +466,8 @@ lceda-pcb-copilot/
 ├── CLAUDE.md                          # Claude Code 入口（单行 @AGENTS.md，单一真源）
 ├── index.html                         # 离线静态启动/介绍页（探测本地 Studio 5180 端口）
 ├── open-studio.cmd                    # Windows 一键双击启动 HTML 监督工作台
-├── plugin.json                        # Antigravity 插件清单 (v2.0.0)
-├── .claude-plugin/                    # Claude Code 插件与 marketplace 清单 (v2.0.0)
+├── plugin.json                        # Antigravity 插件清单 (v2.1.0)
+├── .claude-plugin/                    # Claude Code 插件与 marketplace 清单 (v2.1.0)
 ├── package.json                       # 零依赖 Node.js 测试与 studio/project 脚本入口
 ├── .gitattributes                     # 统一 LF/CRLF 换行与二进制规则
 ├── .github/workflows/ci.yml           # 跨平台 Node 测试 + PowerShell 语法 CI

@@ -97,7 +97,7 @@ Always route in strict priority order:
 - **`router`（布线器）**: Run `pcb-route.mjs solve` (or `normalize-board` + `easyeda pcb route solve` for single pairs), preview via `pcb-render-svg.mjs --plan`, then `plan-apply --dry-run` → apply.
 - **`hybrid`（混合 — 关键网锁定 + 其余批量布）**:
   1. Route steps 1–5 (diff-pairs, fanout, power trunks, Buck hot-loop, decoupling, crystal, and any `pcb.criticalNets`) carefully using `route-critical` / `pcb route solve` / `pcb track` + `via`, then **lock** those nets' tracks/vias so `plan-apply` and rip-up never disturb them.
-  2. Batch-route all remaining unrouted non-GND signals — `pcb-route.mjs solve` **automatically skips** nets containing locked copper/vias (pass `--allow-locked` only after unlocking), and `--skip-critical-from` also protects declared `pcb.criticalNets` & `pcb.diffPairs`:
+  2. Batch-route all remaining unrouted non-GND signals — `pcb-route.mjs solve` **preserves** locked copper/vias while filling any remaining same-net gaps. Pass `--allow-locked` together with `--reroute-all` only when replacing protected geometry is intentional. `--skip-critical-from` also protects declared `pcb.criticalNets` & `pcb.diffPairs`:
      ```bash
      node <PLUGIN_DIR>/scripts/pcb-route.mjs solve <projectDir> \
        --skip-critical-from <projectDir>/design-ir.json \

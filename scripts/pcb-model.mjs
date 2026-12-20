@@ -13,6 +13,9 @@ import path from 'node:path';
 export const MIL_PER_MM = 1000 / 25.4; // 39.37007874015748
 export const MM_PER_MIL = 0.0254;
 export const EPS = 0.05;
+// JLCEDA Pro 的 POUR/POURED 实体坐标使用 decimil，普通 PCB 图元使用 mil。
+// 在模型入口统一换算，保证铺铜、热焊盘辐条和焊盘处于同一坐标系。
+const POURED_COORD_SCALE = 10;
 
 export function round2(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
@@ -54,16 +57,31 @@ export function parseEdaDocument(filePath) {
   const sections = [];
   const parseErrors = [];
   let cur = null;
+  let curDeleted = new Set();
+  const flushDeleted = () => {
+    if (cur && curDeleted.size > 0) {
+      cur.records = cur.records.filter((r) => !curDeleted.has(r.head?.id));
+    }
+    curDeleted = new Set();
+  };
   const lines = raw.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i].trim();
     if (!line) continue;
+    // JLCEDA Pro 会在删除图元后写入独立的 `|||` 墓碑行，它是元数据而不是坏记录。
+    if (line === '|||') continue;
     const sep = line.indexOf('||');
     if (sep === -1) continue;
     try {
       const head = JSON.parse(line.slice(0, sep));
-      const body = JSON.parse(line.slice(sep + 2).replace(/\|+$/, ''));
+      const bodyRaw = line.slice(sep + 2).replace(/\|+$/, '');
+      if (!bodyRaw) {
+        if (cur && head.id) curDeleted.add(head.id);
+        continue;
+      }
+      const body = JSON.parse(bodyRaw);
       if (head.type === 'DOCHEAD') {
+        flushDeleted();
         cur = {
           docType: body.docType || 'UNKNOWN',
           uuid: body.uuid || '',
@@ -73,12 +91,14 @@ export function parseEdaDocument(filePath) {
         };
         sections.push(cur);
       } else if (cur) {
+        if (head.id) curDeleted.delete(head.id);
         cur.records.push({ line: i + 1, head, body });
       }
     } catch (err) {
       parseErrors.push({ file: path.basename(filePath), line: i + 1, error: err.message });
     }
   }
+  flushDeleted();
   return { sections, parseErrors };
 }
 
@@ -128,6 +148,33 @@ export function transformPcbPoint(px, py, cx, cy, angleDeg = 0, isBottom = false
  */
 export function expandEdaPath(tokens, arcStepDeg = 15) {
   if (!Array.isArray(tokens) || tokens.length < 2) return [];
+  const buildRect = (x, topY, width, height, angleDeg = 0, cornerRadius = 0) => {
+    const x0 = Number(x);
+    const y1 = Number(topY);
+    const w = Number(width);
+    const h = Number(height);
+    if (![x0, y1, w, h].every(Number.isFinite) || Math.abs(w) < EPS || Math.abs(h) < EPS) return [];
+    const x1 = x0 + w;
+    const y0 = y1 - h;
+    const r = Math.max(0, Math.min(Math.abs(Number(cornerRadius) || 0), Math.abs(w) / 2, Math.abs(h) / 2));
+    const raw = r > EPS
+      ? [
+          [x0 + r, y0], [x1 - r, y0], [x1, y0 + r], [x1, y1 - r],
+          [x1 - r, y1], [x0 + r, y1], [x0, y1 - r], [x0, y0 + r], [x0 + r, y0],
+        ]
+      : [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+    const rot = (((Number(angleDeg) || 0) % 360) + 360) % 360;
+    if (rot === 0) return raw;
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const rad = (rot * Math.PI) / 180;
+    const c = Math.cos(rad);
+    const s = Math.sin(rad);
+    return raw.map(([px, py]) => [cx + (px - cx) * c - (py - cy) * s, cy + (px - cx) * s + (py - cy) * c]);
+  };
+  if (tokens[0] === 'R') {
+    return buildRect(tokens[1], tokens[2], tokens[3], tokens[4], tokens[5], tokens[6]);
+  }
   if (typeof tokens[0] !== 'number' || typeof tokens[1] !== 'number') return [];
   const pts = [[tokens[0], tokens[1]]];
   let i = 2;
@@ -201,9 +248,11 @@ export function expandEdaPath(tokens, arcStepDeg = 15) {
       const y = Number(tokens[i + 1]);
       const w = Number(tokens[i + 2]);
       const h = Number(tokens[i + 3]);
-      i += 4;
+      const rot = Number(tokens[i + 4]) || 0;
+      const cornerRadius = Number(tokens[i + 5]) || 0;
+      i += Math.min(6, tokens.length - i);
       pts.length = 0;
-      pts.push([x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]);
+      pts.push(...buildRect(x, y, w, h, rot, cornerRadius));
     } else {
       i += 1;
     }
@@ -737,7 +786,9 @@ export function extractPcbModelFromSections(sections, fileName = 'board.epcb2') 
       const rings = [];
       for (const pf of body.pourFill || []) {
         if (pf.fill === false) continue;
-        rings.push(...expandEdaPathList(pf.path));
+        rings.push(
+          ...expandEdaPathList(pf.path).map((ring) => ring.map(([x, y]) => [x * POURED_COORD_SCALE, y * POURED_COORD_SCALE])),
+        );
       }
       poured.push({ id: head.id, pourId, rings });
     } else if (t === 'LAYER_FILL') {
@@ -912,8 +963,11 @@ export function extractPcbModelFromSections(sections, fileName = 'board.epcb2') 
       if (shapeType === 'POLYGON' && Array.isArray(dp.path)) {
         const rings = expandEdaPathList(dp.path);
         if (rings[0]) {
+          // POLYGON pad paths are already expressed in footprint-local
+          // coordinates. Adding centerX/centerY a second time moves the pad
+          // far away from its component and corrupts all clearance checks.
           pad.polygon = rings[0].map(([lx, ly]) => {
-            const p = transformPcbPoint(lx + (Number(rp.centerX) || 0), ly + (Number(rp.centerY) || 0), c.x, c.y, compAngle, isBottom);
+            const p = transformPcbPoint(lx, ly, c.x, c.y, compAngle, isBottom);
             return [p.x, p.y];
           });
         }
@@ -1008,6 +1062,41 @@ export function extractPcbModelFromSections(sections, fileName = 'board.epcb2') 
     };
   });
 
+  // 保留热焊盘辐条作为连通性分析用的显式铜段。它们不放入 copperLines，
+  // 避免 plan-apply 重建辐条，也避免把它们计入人工布线长度。
+  const pouredStrokes = [];
+  for (const r of pcbSec.records) {
+    if (r.head.type !== 'POURED') continue;
+    const tup = parseIdTuple(r.head.id);
+    const pourId = tup ? String(tup[1]) : r.head.id;
+    const parent = pourById.get(pourId);
+    if (!parent?.net || !Number.isFinite(parent.layerId)) continue;
+    for (const pf of r.body.pourFill || []) {
+      if (pf.fill !== false) continue;
+      const rings = expandEdaPathList(pf.path).map((ring) => ring.map(([x, y]) => [x * POURED_COORD_SCALE, y * POURED_COORD_SCALE]));
+      for (let ri = 0; ri < rings.length; ri += 1) {
+        const ring = rings[ri];
+        for (let i = 1; i < ring.length; i += 1) {
+          const [x1, y1] = ring[i - 1];
+          const [x2, y2] = ring[i];
+          if (Math.hypot(x2 - x1, y2 - y1) <= EPS) continue;
+          pouredStrokes.push({
+            id: `${r.head.id}:stroke:${ri}:${i}`,
+            net: parent.net,
+            layerId: parent.layerId,
+            x1: Number(x1),
+            y1: Number(y1),
+            x2: Number(x2),
+            y2: Number(y2),
+            width: Number(pf.strokeWidth) || 0,
+            locked: false,
+            source: 'POURED',
+          });
+        }
+      }
+    }
+  }
+
   const outlineRings = buildOutlineRings(outlineRaw);
   const outlineBBox = outlineRings.length > 0 ? pointsBBox(outlineRings[0]) : null;
 
@@ -1036,6 +1125,7 @@ export function extractPcbModelFromSections(sections, fileName = 'board.epcb2') 
     vias,
     pours,
     poured: pouredEnriched,
+    pouredStrokes,
     layerFills,
     regions,
     silkTexts,
@@ -1221,6 +1311,7 @@ export function extractPcbModelFromBoardDump(dump, fileName = 'board.json') {
     vias,
     pours: [],
     poured: [],
+    pouredStrokes: [],
     layerFills: [],
     regions,
     silkTexts: [],
@@ -1256,7 +1347,28 @@ export function loadPcbModel(targetPath) {
     walk(dir);
     found.sort();
     if (found.length === 0) throw new Error(`No .epcb2 file found under ${dir}`);
-    epcbFile = found[0];
+    // 工程可能同时保留空的历史 PCB1 和当前实际板。直接取第一个文件会把
+    // 空板送进路由器并产生虚假的完美结果，因此探测全部候选并选择几何最完整的板。
+    const candidates = [];
+    for (const file of found) {
+      const parsed = parseEdaDocument(file);
+      const candidate = extractPcbModelFromSections(parsed.sections, path.basename(file));
+      if (!candidate) continue;
+      const score =
+        candidate.components.length * 1000 +
+        candidate.pads.length * 10 +
+        candidate.copperLines.length * 2 +
+        candidate.vias.length * 2 +
+        candidate.pours.length +
+        (candidate.outline?.outer ? 100 : 0);
+      candidates.push({ file, candidate, score, parseErrors: parsed.parseErrors });
+    }
+    if (candidates.length === 0) throw new Error(`No PCB section found under ${dir}`);
+    candidates.sort((a, b) => b.score - a.score || a.file.localeCompare(b.file));
+    if (candidates[0].score <= 0) {
+      throw new Error(`No usable PCB geometry found under ${dir}`);
+    }
+    epcbFile = candidates[0].file;
   }
   const { sections, parseErrors } = parseEdaDocument(epcbFile);
   const model = extractPcbModelFromSections(sections, path.basename(epcbFile));

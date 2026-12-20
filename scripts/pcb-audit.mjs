@@ -77,6 +77,80 @@ function boxesIntersect(a, b, shrink = 0) {
   );
 }
 
+function orientation(ax, ay, bx, by, cx, cy) {
+  return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+
+function segmentsIntersect(a, b) {
+  const ab1 = orientation(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1);
+  const ab2 = orientation(a.x1, a.y1, a.x2, a.y2, b.x2, b.y2);
+  const cd1 = orientation(b.x1, b.y1, b.x2, b.y2, a.x1, a.y1);
+  const cd2 = orientation(b.x1, b.y1, b.x2, b.y2, a.x2, a.y2);
+  const eps = 1e-7;
+  return (ab1 > eps && ab2 < -eps || ab1 < -eps && ab2 > eps) &&
+    (cd1 > eps && cd2 < -eps || cd1 < -eps && cd2 > eps) ||
+    Math.abs(ab1) <= eps && pointOnSegment(b.x1, b.y1, a) ||
+    Math.abs(ab2) <= eps && pointOnSegment(b.x2, b.y2, a) ||
+    Math.abs(cd1) <= eps && pointOnSegment(a.x1, a.y1, b) ||
+    Math.abs(cd2) <= eps && pointOnSegment(a.x2, a.y2, b);
+}
+
+function pointOnSegment(px, py, seg) {
+  return (
+    px >= Math.min(seg.x1, seg.x2) - 1e-7 &&
+    px <= Math.max(seg.x1, seg.x2) + 1e-7 &&
+    py >= Math.min(seg.y1, seg.y2) - 1e-7 &&
+    py <= Math.max(seg.y1, seg.y2) + 1e-7
+  );
+}
+
+function segmentDistance(a, b) {
+  if (segmentsIntersect(a, b)) return 0;
+  return Math.min(
+    distPointToSegment(a.x1, a.y1, b.x1, b.y1, b.x2, b.y2),
+    distPointToSegment(a.x2, a.y2, b.x1, b.y1, b.x2, b.y2),
+    distPointToSegment(b.x1, b.y1, a.x1, a.y1, a.x2, a.y2),
+    distPointToSegment(b.x2, b.y2, a.x1, a.y1, a.x2, a.y2),
+  );
+}
+
+function segmentPadGap(line, pad, margin = 0) {
+  const pb = padBBox(pad);
+  if (!pb) return Infinity;
+  const padMargin = Math.max(0, Number(margin) || 0);
+  const lb = {
+    minX: Math.min(line.x1, line.x2) - line.width / 2 - padMargin,
+    minY: Math.min(line.y1, line.y2) - line.width / 2 - padMargin,
+    maxX: Math.max(line.x1, line.x2) + line.width / 2 + padMargin,
+    maxY: Math.max(line.y1, line.y2) + line.width / 2 + padMargin,
+  };
+  if (!boxesIntersect(lb, pb, 0)) return Infinity;
+  const dx = line.x2 - line.x1;
+  const dy = line.y2 - line.y1;
+  const lenSq = dx * dx + dy * dy;
+  const ts = [0, 0.25, 0.5, 0.75, 1];
+  if (lenSq > 1e-9) {
+    ts.push(((pad.x - line.x1) * dx + (pad.y - line.y1) * dy) / lenSq);
+    for (const [x, y] of [[pb.minX, pb.minY], [pb.minX, pb.maxY], [pb.maxX, pb.minY], [pb.maxX, pb.maxY]]) {
+      ts.push(((x - line.x1) * dx + (y - line.y1) * dy) / lenSq);
+    }
+    for (const x of [pb.minX, pb.maxX]) {
+      if (Math.abs(dx) > 1e-9) ts.push((x - line.x1) / dx);
+    }
+    for (const y of [pb.minY, pb.maxY]) {
+      if (Math.abs(dy) > 1e-9) ts.push((y - line.y1) / dy);
+    }
+  }
+  let best = Infinity;
+  for (const rawT of ts) {
+    const t = Math.max(0, Math.min(1, rawT));
+    const x = line.x1 + dx * t;
+    const y = line.y1 + dy * t;
+    best = Math.min(best, sdfPointToPad(x, y, pad));
+  }
+  return best - line.width / 2;
+}
+
 /**
  * Sample two pads conservatively to verify whether their real copper shapes overlap
  * (handles ELLIPSE, OVAL, RECT, ROUNDRECT, POLYGON without naive-bbox false positives).
@@ -182,7 +256,8 @@ export function computeNetConnectivity(model) {
   for (const p of model.pads) {
     if (p.net && !p.isNpMountHole) ensure(p.net).pads.push(p);
   }
-  for (const ln of model.copperLines) {
+  const copperSegments = [...(model.copperLines || []), ...(model.pouredStrokes || [])];
+  for (const ln of copperSegments) {
     if (ln.net) ensure(ln.net).lines.push(ln);
   }
   for (const v of model.vias) {
@@ -544,7 +619,76 @@ export function auditPcbModel(model, findings, opts = {}) {
     });
   }
 
-  // 5. Board outline bounds & copper-to-edge clearance
+  // 5. 检查异网铜线之间的真实几何间距。离线路由器不能只依赖栅格占用，必须在落盘前拦截实际相交。
+  const copperClearanceMil = Math.max(0, Number(opts.clearanceMil ?? model.rules?.clearanceMil ?? 0));
+  const collisionLimit = Math.max(1, Number(opts.maxCopperCollisions) || 40);
+  let collisionCount = 0;
+  const addCopperCollision = (a, b, gapMil, kind, x, y) => {
+    if (collisionCount >= collisionLimit) return;
+    collisionCount += 1;
+    findings.blocker.push({
+      rule: 'pcb.conn.copper-clearance',
+      file: relName,
+      loc: { x: round2(x), y: round2(y) },
+      message: `${kind} between different nets ${a.net || a.id} and ${b.net || b.id} leaves ${round2(gapMil)} mil edge clearance, below ${round2(copperClearanceMil)} mil.`,
+    });
+  };
+  const lineBox = (ln, margin = 0) => ({
+    minX: Math.min(ln.x1, ln.x2) - ln.width / 2 - margin,
+    minY: Math.min(ln.y1, ln.y2) - ln.width / 2 - margin,
+    maxX: Math.max(ln.x1, ln.x2) + ln.width / 2 + margin,
+    maxY: Math.max(ln.y1, ln.y2) + ln.width / 2 + margin,
+  });
+  const copperLines = model.copperLines || [];
+  for (let i = 0; i < copperLines.length && collisionCount < collisionLimit; i += 1) {
+    const a = copperLines[i];
+    if (!a.net) continue;
+    for (let j = i + 1; j < copperLines.length && collisionCount < collisionLimit; j += 1) {
+      const b = copperLines[j];
+      if (!b.net || a.net === b.net || a.layerId !== b.layerId) continue;
+      if (!boxesIntersect(lineBox(a, copperClearanceMil), lineBox(b, 0))) continue;
+      const gap = segmentDistance(a, b) - (Number(a.width) || 0) / 2 - (Number(b.width) || 0) / 2;
+      if (gap < copperClearanceMil - 0.05) {
+        addCopperCollision(a, b, gap, `Layer ${a.layerId} tracks`, (a.x1 + a.x2 + b.x1 + b.x2) / 4, (a.y1 + a.y2 + b.y1 + b.y2) / 4);
+      }
+    }
+  }
+  for (const ln of copperLines) {
+    if (collisionCount >= collisionLimit || !ln.net) continue;
+    for (const pd of model.pads) {
+      if (collisionCount >= collisionLimit || pd.isNpMountHole || !pd.net || pd.net === ln.net || !layersOverlap(ln.layerId, pd.layerId)) continue;
+      const gap = segmentPadGap(ln, pd, copperClearanceMil);
+      if (gap < copperClearanceMil - 0.05) {
+        addCopperCollision(ln, pd, gap, `Track ${ln.id} to pad ${pd.ref}`, pd.x, pd.y);
+      }
+    }
+  }
+  for (const v of model.vias) {
+    if (collisionCount >= collisionLimit || !v.net) continue;
+    for (const ln of copperLines) {
+      if (collisionCount >= collisionLimit || !ln.net || ln.net === v.net) continue;
+      const gap = distPointToSegment(v.x, v.y, ln.x1, ln.y1, ln.x2, ln.y2) - (Number(v.viaDiameter) || 0) / 2 - (Number(ln.width) || 0) / 2;
+      if (gap < copperClearanceMil - 0.05) {
+        addCopperCollision(v, ln, gap, `Via ${v.id} to track ${ln.id}`, v.x, v.y);
+      }
+    }
+    for (const pd of model.pads) {
+      if (collisionCount >= collisionLimit || pd.isNpMountHole || !pd.net || pd.net === v.net) continue;
+      const gap = sdfPointToPad(v.x, v.y, pd) - (Number(v.viaDiameter) || 0) / 2;
+      if (gap < copperClearanceMil - 0.05) {
+        addCopperCollision(v, pd, gap, `Via ${v.id} to pad ${pd.ref}`, v.x, v.y);
+      }
+    }
+  }
+  if (collisionCount >= collisionLimit) {
+    findings.blocker.push({
+      rule: 'pcb.conn.copper-clearance',
+      file: relName,
+      message: `Additional different-net copper clearance violations were truncated at ${collisionLimit}.`,
+    });
+  }
+
+  // 6. 检查板框范围与铜到板边的间距
   if (model.outline?.outer) {
     const outer = model.outline.outer;
     const oobPads = [];
@@ -595,7 +739,7 @@ export function auditPcbModel(model, findings, opts = {}) {
     }
   }
 
-  // 6. Acute angles (< 89 deg) & dangling track endpoints
+  // 7. 检查锐角（< 89°）与悬空线端点
   const endpointMap = new Map();
   const ptKey = (lid, x, y) => `${lid}:${Math.round(x * 2)},${Math.round(y * 2)}`;
   for (const ln of model.copperLines) {
@@ -666,7 +810,7 @@ export function auditPcbModel(model, findings, opts = {}) {
     });
   }
 
-  // 7. Silkscreen over pad & tiny silkscreen
+  // 8. 检查丝印压焊盘与过小丝印
   const silkOverPad = [];
   const tinySilk = [];
   for (const st of model.silkTexts) {
@@ -702,7 +846,7 @@ export function auditPcbModel(model, findings, opts = {}) {
     });
   }
 
-  // 8. Pad-to-pad net connectivity (unrouted breaks)
+  // 9. 检查焊盘连通性与未布通断点
   const netConn = computeNetConnectivity(model);
   const unroutedNets = netConn.filter((n) => !n.connected);
   const unroutedBreaks = unroutedNets.reduce((acc, n) => acc + n.breaks, 0);
@@ -715,7 +859,7 @@ export function auditPcbModel(model, findings, opts = {}) {
     });
   }
 
-  // 9. EMC checks: decoupling cap distance, crystal distance, diff-pair skew, RF keepout, 4L GND plane
+  // 10. 检查去耦距离、晶振距离、差分对偏差、射频禁布与四层 GND 参考
   const activeIcs = model.components.filter(isActiveIc);
   const farDecoupling = [];
   if (activeIcs.length > 0) {
