@@ -17,7 +17,24 @@
     done: '已完成',
     stale: '待更新',
     blocked: '受阻',
+    skipped: '已跳过',
   };
+  const ICONS = {
+    sun: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+    moon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+    layers: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7l10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>',
+    coin: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 8h6M9 12h6M12 8v8"/></svg>',
+    bolt: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>',
+    clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    shield: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+    gauge: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
+    doc: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>',
+    img: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L7 20"/></svg>',
+    terminal: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+    pin: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>',
+    chip: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>',
+  };
+  const prefersReducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const PROV_LABEL = {
     user: ['你指定', 'pill-ok'],
     datasheet: ['手册', 'pill-accent'],
@@ -100,10 +117,64 @@
   let toastTimer = null;
   function showToast(msg) {
     const el = $('#toast');
-    el.textContent = msg;
-    el.classList.remove('hidden');
+    const txt = $('#toast-text', el);
+    if (txt) txt.textContent = msg;
+    else el.textContent = msg;
+    el.classList.remove('hidden', 'is-running');
+    void el.offsetWidth;
+    el.classList.add('is-running');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 2850);
+  }
+
+  function updateNavIndicator() {
+    const nav = $('.sidebar-nav');
+    const ind = $('#nav-indicator');
+    const active = $('.nav-item.active', nav || document);
+    if (!nav || !ind || !active) return;
+    requestAnimationFrame(() => {
+      const top = active.offsetTop;
+      const h = active.offsetHeight;
+      if (h > 0) {
+        ind.style.height = `${h}px`;
+        ind.style.transform = `translateY(${top}px)`;
+        ind.style.opacity = '1';
+      }
+    });
+  }
+
+  function switchTab(nextTab) {
+    store.tab = nextTab;
+    renderSidebar();
+    const mc = $('#main-content');
+    if (mc) {
+      mc.scrollTop = 0;
+      mc.classList.remove('view-enter');
+      void mc.offsetWidth;
+      mc.classList.add('view-enter');
+    }
+    renderActiveTab();
+  }
+
+  function animateKpiNumbers(root = document) {
+    if (prefersReducedMotion()) return;
+    $$('[data-count-to]', root).forEach((el) => {
+      const target = Number(el.dataset.countTo);
+      if (!Number.isFinite(target)) return;
+      const prefix = el.dataset.countPrefix || '';
+      const suffix = el.dataset.countSuffix || '';
+      const decimals = Number(el.dataset.countDecimals || 0);
+      const start = performance.now();
+      const dur = 460;
+      const tick = (now) => {
+        const t = Math.min(1, (now - start) / dur);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const val = target * eased;
+        el.textContent = `${prefix}${decimals > 0 ? val.toFixed(decimals) : Math.round(val)}${suffix}`;
+        if (t < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
   }
 
   function copyText(text) {
@@ -213,7 +284,15 @@
   function applyTheme() {
     document.documentElement.setAttribute('data-theme', store.theme);
     saveTheme(store.theme);
-    $('#btn-theme').textContent = store.theme === 'dark' ? '浅色' : '深色';
+    const btn = $('#btn-theme');
+    const ico = $('.theme-ico', btn);
+    const lbl = $('.theme-label', btn);
+    if (ico && lbl) {
+      ico.innerHTML = store.theme === 'dark' ? ICONS.sun : ICONS.moon;
+      lbl.textContent = store.theme === 'dark' ? '浅色' : '深色';
+    } else if (btn) {
+      btn.textContent = store.theme === 'dark' ? '浅色' : '深色';
+    }
   }
 
   async function apiJson(url, opts = {}) {
@@ -259,7 +338,7 @@
       if (line.trim().startsWith('```')) {
         flushList(); flushTable();
         if (!inCode) { inCode = true; codeBuf = []; }
-        else { out.push(`<pre>${esc(codeBuf.join('\n'))}</pre>`); inCode = false; }
+        else { out.push(`<div class="pre-wrap"><button class="btn btn-sm pre-copy-btn" type="button" data-copy-pre="1">复制</button><pre><code>${esc(codeBuf.join('\n'))}</code></pre></div>`); inCode = false; }
         continue;
       }
       if (inCode) { codeBuf.push(line); continue; }
@@ -286,7 +365,7 @@
       out.push(`<p>${inline(line)}</p>`);
     }
     flushList(); flushTable();
-    if (inCode) out.push(`<pre>${esc(codeBuf.join('\n'))}</pre>`);
+    if (inCode) out.push(`<div class="pre-wrap"><button class="btn btn-sm pre-copy-btn" type="button" data-copy-pre="1">复制</button><pre><code>${esc(codeBuf.join('\n'))}</code></pre></div>`);
     return out.join('\n');
   }
 
@@ -464,7 +543,7 @@
   // ---------- Hub View ----------
 
   function renderHub() {
-    const renderCard = (p) => {
+    const renderCard = (p, idx) => {
       const segs = STAGE_META.map((s) => `<div class="stage-seg ${esc(p.stages?.[s.key]?.status || 'pending')}" title="${esc(s.label)}"></div>`).join('');
       const badges = [];
       badges.push(`<span class="pill">${p.layers || 2}L</span>`);
@@ -481,7 +560,7 @@
       const dateMatch = String(p.id || '').match(/_(\d{8})$/);
       const cardTag = p.isExample ? 'example' : (dateMatch ? dateMatch[1] : p.id);
       return `
-        <article class="proj-card" data-open-id="${esc(p.id)}">
+        <article class="proj-card spotlight-card" style="--i:${idx}" data-open-id="${esc(p.id)}">
           <div class="proj-card-head">
             <h3>${esc(p.name)}</h3>
             <span class="pill">${esc(cardTag)}</span>
@@ -498,20 +577,39 @@
 
     const projHtml = store.projects.length > 0
       ? `<div class="hub-grid">${store.projects.map(renderCard).join('')}</div>`
-      : `<div class="card empty-state"><strong>projects/ 目录里还没有工程</strong>点击右上角「新建工程」，或直接在 AI 聊天框里说「帮我画一块 XXX 板子」。</div>`;
+      : `<div class="card empty-state"><div class="empty-ico">${ICONS.chip}</div><strong>projects/ 目录里还没有工程</strong>点击右上角「新建工程」，或直接在 AI 聊天框里说「帮我画一块 XXX 板子」。</div>`;
 
     const exHtml = store.examples.length > 0
       ? `<div class="section-title">内置只读示例（<code>examples/</code>）</div><div class="hub-grid">${store.examples.map(renderCard).join('')}</div>`
       : '';
 
+    const heroTraces = `
+      <svg class="hub-hero-bg" viewBox="0 0 1100 220" preserveAspectRatio="xMidYMid slice" fill="none" aria-hidden="true">
+        <path d="M-10 56 H190 L226 92 H420 L460 52 H690 L735 97 H1120" stroke="#5eead4" stroke-opacity="0.18" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path class="hub-trace" d="M-10 56 H190 L226 92 H420 L460 52 H690 L735 97 H1120" stroke="#5eead4" stroke-opacity="0.72" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M1120 164 H880 L842 126 H610 L568 168 H300 L262 130 H-10" stroke="#fbbf24" stroke-opacity="0.16" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path class="hub-trace-b" d="M1120 164 H880 L842 126 H610 L568 168 H300 L262 130 H-10" stroke="#fbbf24" stroke-opacity="0.65" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="420" cy="92" r="5" fill="#0b3b34" stroke="#5eead4" stroke-width="2"/>
+        <circle cx="690" cy="52" r="5" fill="#0b3b34" stroke="#5eead4" stroke-width="2"/>
+        <circle cx="568" cy="168" r="5" fill="#0b3b34" stroke="#fbbf24" stroke-width="2"/>
+        <circle cx="842" cy="126" r="4.5" fill="#0b3b34" stroke="#fbbf24" stroke-width="2"/>
+      </svg>`;
+
     $('#hub-view').innerHTML = `
       <div class="hub-inner">
         <div class="hub-hero">
-          <div>
+          ${heroTraces}
+          <div class="hub-hero-content">
+            <span class="hub-eyebrow">JLCEDA Pro · 离线本地监督工作台</span>
             <h1>硬件工程大厅</h1>
-            <p>所有工程统一保存在 <code>projects/</code>（已忽略 Git），嘉立创 <code>.eprj3</code> 严格隔离在 <code>eda/</code> 子目录内。</p>
+            <p>所有工程统一保存在 <code>projects/</code>（已忽略 Git），嘉立创 <code>.eprj3</code> 严格隔离在 <code>eda/</code> 子目录内，零外网依赖、安全只读审图。</p>
+            <div class="hub-stats">
+              <span class="hub-stat">我的工程 <strong>${store.projects.length}</strong></span>
+              <span class="hub-stat">内置示例 <strong>${store.examples.length}</strong></span>
+              <span class="hub-stat">运行模式 <strong>127.0.0.1 离线</strong></span>
+            </div>
           </div>
-          <div class="action-row" style="margin-top:0;">
+          <div class="hub-hero-actions">
             <button id="btn-new-proj" class="btn btn-primary" type="button">+ 新建工程</button>
           </div>
         </div>
@@ -576,15 +674,19 @@
   function renderSidebar() {
     const st = store.state;
     const stages = st.ir?.workflow?.stages || {};
+    let doneCount = 0;
     $('#stage-stepper').innerHTML = STAGE_META.map((s, idx) => {
       const cur = stages[s.key]?.status || 'pending';
+      if (cur === 'done' || cur === 'skipped') doneCount += 1;
       return `
         <li class="stage-step ${esc(cur)}" title="${esc(stages[s.key]?.note || '')}">
-          <span class="s-num">${cur === 'done' ? '✓' : idx + 1}</span>
+          <span class="s-num">${cur === 'done' ? '✓' : cur === 'skipped' ? '–' : idx + 1}</span>
           <span>${esc(s.label)}</span>
           <span class="s-tag">${esc(STATUS_LABEL[cur] || cur)}</span>
         </li>`;
     }).join('');
+    const sumEl = $('#stepper-summary');
+    if (sumEl) sumEl.textContent = `${doneCount}/${STAGE_META.length}`;
 
     const openAnns = (st.annotations || []).filter((a) => a.status === 'open');
     const schAnns = openAnns.filter((a) => a.target === 'sch' || a.target === 'system').length;
@@ -606,11 +708,12 @@
     setBadge('audit', blockers ? `${blockers}` : '');
 
     $$('.nav-item').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === store.tab));
+    updateNavIndicator();
 
     const recent = (st.events || []).slice(-4).reverse();
     $('#mini-events').innerHTML = recent.length > 0
       ? recent.map((ev) => `<div class="mini-ev ${esc(ev.level)}"><span class="ev-time">${esc(fmtTime(ev.ts))}</span>${esc(ev.message)}</div>`).join('')
-      : '<div style="font-size:11.5px;color:var(--muted);padding:0 4px;">暂无记录</div>';
+      : '<div style="font-size:11.5px;color:var(--muted);padding:4px 6px;">暂无记录</div>';
   }
 
   // ---------- Active Tab Dispatch ----------
@@ -673,15 +776,25 @@
 
     const reqRows = (ir.requirements?.items || []).map((r) => {
       const [pl, pc] = PROV_LABEL[r.provenance] || [r.provenance || '-', ''];
-      return `<tr><td><code>${esc(r.id)}</code></td><td>${esc(r.category || '-')}</td><td>${esc(r.text)}</td><td><span class="pill ${pc}">${esc(pl)}</span></td><td>${esc(r.verification || '-')}</td></tr>`;
+      return `<tr><td class="cell-nowrap"><code>${esc(r.id)}</code></td><td class="cell-nowrap">${esc(r.category || '-')}</td><td>${esc(r.text)}</td><td class="cell-nowrap"><span class="pill ${pc}">${esc(pl)}</span></td><td>${esc(r.verification || '-')}</td></tr>`;
     }).join('');
 
     const events = (st.events || []).slice(-30).reverse().map((ev) => `
       <div class="tl-item ${esc(ev.level)}">
-        <span class="tl-time">${esc(fmtTime(ev.ts))}</span>
-        <span class="pill" style="font-size:10.5px;">${esc(ev.stage)}</span>
-        <span style="flex:1;">${esc(ev.message)}</span>
+        <div class="tl-meta-stack">
+          <span class="tl-time">${esc(fmtTime(ev.ts))}</span>
+          <span class="pill">${esc(ev.stage)}</span>
+        </div>
+        <span class="tl-msg">${esc(ev.message)}</span>
       </div>`).join('');
+
+    const stagesMap = ir.workflow?.stages || {};
+    const doneStages = STAGE_META.filter((s) => ['done', 'skipped'].includes(stagesMap[s.key]?.status)).length;
+    const pct = Math.round((doneStages / STAGE_META.length) * 100);
+    const miniCirc = 2 * Math.PI * 11;
+    const miniOffset = miniCirc * (1 - pct / 100);
+    const kpiCost = Number(k.bomCostPerBoard ?? 0);
+    const kpiWatt = Number(k.totalInputMaxW ?? 0);
 
     $('#main-content').innerHTML = `
       <div class="page-head">
@@ -690,6 +803,14 @@
           <p>${esc(ir.meta?.description || st.meta?.description || '实时工程监督总览')}</p>
         </div>
         <div class="pill-row">
+          <div class="overview-progress-pill" title="六阶段完成度">
+            <svg class="ring-svg" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+              <circle class="ring-track" cx="14" cy="14" r="11"/>
+              <circle class="ring-mini-fill" cx="14" cy="14" r="11" fill="none" stroke-width="3.2" stroke-linecap="round"
+                stroke-dasharray="${miniCirc.toFixed(2)}" stroke-dashoffset="${miniCirc.toFixed(2)}" data-target-offset="${miniOffset.toFixed(2)}"/>
+            </svg>
+            <span style="font-size:12px;font-weight:700;">${doneStages}/${STAGE_META.length} · ${pct}%</span>
+          </div>
           <span class="pill">版本 ${esc(ir.meta?.version || 'V1.0')}</span>
           <span class="pill">环境 ${esc((ir.meta?.ambientTempC || [0, 50]).join('~'))} °C</span>
           <span class="pill">周期 ${esc(ir.meta?.lifecycle || 'new')}</span>
@@ -697,27 +818,53 @@
       </div>
       ${banners.join('')}
       <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">模块 / 电源轨</div><div class="kpi-val">${k.moduleCount ?? 0} / ${k.railCount ?? 0}</div><div class="kpi-sub">已确认 ${k.confirmedModules ?? 0} · 板外 ${k.offboardModuleCount ?? 0}</div></div>
-        <div class="kpi-card"><div class="kpi-label">单板 BOM 估算</div><div class="kpi-val">¥${Number(k.bomCostPerBoard ?? 0).toFixed(2)}</div><div class="kpi-sub">${k.bomLineCount ?? 0} 贴装项 · 扩展库 ${k.extendedUniqueCount ?? 0}</div></div>
-        <div class="kpi-card"><div class="kpi-label">最大输入功耗</div><div class="kpi-val">${Number(k.totalInputMaxW ?? 0).toFixed(2)} W</div><div class="kpi-sub">总损耗 ${Number(k.totalLossMaxW ?? 0).toFixed(2)} W</div></div>
-        <div class="kpi-card"><div class="kpi-label">延后项</div><div class="kpi-val" style="color:${(k.openBlockingDeferredCount || 0) > 0 ? 'var(--danger)' : 'inherit'}">${k.openDeferredCount ?? 0}</div><div class="kpi-sub">阻断发布 ${k.openBlockingDeferredCount ?? 0}</div></div>
-        <div class="kpi-card"><div class="kpi-label">静态审查</div><div class="kpi-val" style="color:${blockers > 0 ? 'var(--danger)' : blockers === 0 ? 'var(--ok)' : 'inherit'}">${blockers === undefined ? '未运行' : `${blockers} B`}</div><div class="kpi-sub">${st.audit ? `${st.audit.counts.warning} Warning` : '点击审查页运行'}</div></div>
-        <div class="kpi-card"><div class="kpi-label">PCB 工艺分</div><div class="kpi-val" style="color:${craft?.blocked ? 'var(--danger)' : 'inherit'}">${craft ? `${craft.score}` : '—'}</div><div class="kpi-sub">${craft ? `${esc(craft.effectiveGrade)} · ${esc(craft.profile)}` : '无 PCB 或未评分'}</div></div>
+        <div class="kpi-card spotlight-card" style="--i:0;--kpi-accent:linear-gradient(90deg,#0d9488,#2dd4bf);">
+          <div class="kpi-head"><span class="kpi-label">模块 / 电源轨</span><span class="kpi-ico">${ICONS.layers}</span></div>
+          <div class="kpi-val">${k.moduleCount ?? 0} / ${k.railCount ?? 0}</div>
+          <div class="kpi-sub">已确认 ${k.confirmedModules ?? 0} · 板外 ${k.offboardModuleCount ?? 0}</div>
+        </div>
+        <div class="kpi-card spotlight-card" style="--i:1;--kpi-accent:linear-gradient(90deg,#d97706,#fbbf24);">
+          <div class="kpi-head"><span class="kpi-label">单板 BOM 估算</span><span class="kpi-ico" style="color:var(--warn);background:var(--warn-soft);">${ICONS.coin}</span></div>
+          <div class="kpi-val" data-count-to="${kpiCost}" data-count-prefix="¥" data-count-decimals="2">¥${kpiCost.toFixed(2)}</div>
+          <div class="kpi-sub">${k.bomLineCount ?? 0} 贴装项 · 扩展库 ${k.extendedUniqueCount ?? 0}</div>
+        </div>
+        <div class="kpi-card spotlight-card" style="--i:2;--kpi-accent:linear-gradient(90deg,#0284c7,#38bdf8);">
+          <div class="kpi-head"><span class="kpi-label">最大输入功耗</span><span class="kpi-ico" style="color:var(--accent-2);background:rgba(2,132,199,0.12);">${ICONS.bolt}</span></div>
+          <div class="kpi-val" data-count-to="${kpiWatt}" data-count-suffix=" W" data-count-decimals="2">${kpiWatt.toFixed(2)} W</div>
+          <div class="kpi-sub">总损耗 ${Number(k.totalLossMaxW ?? 0).toFixed(2)} W</div>
+        </div>
+        <div class="kpi-card spotlight-card" style="--i:3;--kpi-accent:${(k.openBlockingDeferredCount || 0) > 0 ? 'linear-gradient(90deg,#dc2626,#f87171)' : 'linear-gradient(90deg,#64748b,#94a3b8)'};">
+          <div class="kpi-head"><span class="kpi-label">延后项</span><span class="kpi-ico" style="color:${(k.openBlockingDeferredCount || 0) > 0 ? 'var(--danger)' : 'var(--muted)'};background:${(k.openBlockingDeferredCount || 0) > 0 ? 'var(--danger-soft)' : 'var(--surface-hover)'};">${ICONS.clock}</span></div>
+          <div class="kpi-val" style="color:${(k.openBlockingDeferredCount || 0) > 0 ? 'var(--danger)' : 'inherit'}" data-count-to="${k.openDeferredCount ?? 0}">${k.openDeferredCount ?? 0}</div>
+          <div class="kpi-sub">阻断发布 ${k.openBlockingDeferredCount ?? 0}</div>
+        </div>
+        <div class="kpi-card spotlight-card" style="--i:4;--kpi-accent:${blockers > 0 ? 'linear-gradient(90deg,#dc2626,#f87171)' : blockers === 0 ? 'linear-gradient(90deg,#059669,#34d399)' : 'linear-gradient(90deg,#64748b,#94a3b8)'};">
+          <div class="kpi-head"><span class="kpi-label">静态审查</span><span class="kpi-ico" style="color:${blockers > 0 ? 'var(--danger)' : blockers === 0 ? 'var(--ok)' : 'var(--muted)'};background:${blockers > 0 ? 'var(--danger-soft)' : blockers === 0 ? 'var(--ok-soft)' : 'var(--surface-hover)'};">${ICONS.shield}</span></div>
+          <div class="kpi-val" style="color:${blockers > 0 ? 'var(--danger)' : blockers === 0 ? 'var(--ok)' : 'inherit'}">${blockers === undefined ? '未运行' : `${blockers} B`}</div>
+          <div class="kpi-sub">${st.audit ? `${st.audit.counts.warning} Warning` : '点击审查页运行'}</div>
+        </div>
+        <div class="kpi-card spotlight-card" style="--i:5;--kpi-accent:${craft?.blocked ? 'linear-gradient(90deg,#dc2626,#f87171)' : 'linear-gradient(90deg,#0d9488,#6d28d9)'};">
+          <div class="kpi-head"><span class="kpi-label">PCB 工艺分</span><span class="kpi-ico" style="color:${craft?.blocked ? 'var(--danger)' : 'var(--purple)'};background:${craft?.blocked ? 'var(--danger-soft)' : 'var(--purple-soft)'};">${ICONS.gauge}</span></div>
+          <div class="kpi-val" style="color:${craft?.blocked ? 'var(--danger)' : 'inherit'}" ${craft ? `data-count-to="${Number(craft.score)}" data-count-decimals="${Number.isInteger(Number(craft.score)) ? 0 : 2}"` : ''}>${craft ? `${craft.score}` : '—'}</div>
+          <div class="kpi-sub">${craft ? `${esc(craft.effectiveGrade)} · ${esc(craft.profile)}` : '无 PCB 或未评分'}</div>
+        </div>
       </div>
 
       <div class="grid-2">
         <div class="card">
           <div class="card-title"><span>EDA 资产与快捷入口</span></div>
-          <table>
-            <tbody>
-              <tr><th>工程目录</th><td><code>${esc(st.projectDir)}</code></td></tr>
-              <tr><th>EDA 隔离目录</th><td><code>${esc(st.eda?.dir || '尚未导入或创建')}</code></td></tr>
-              <tr><th>原理图</th><td>${st.eda?.sheets?.length || 0} 页 (${st.eda?.eschFiles?.length || 0} 文件)</td></tr>
-              <tr><th>PCB</th><td>${st.eda?.epcbFiles?.length || 0} 文件 ${st.eda?.archives?.length ? `· ${st.eda.archives.length} 归档` : ''}</td></tr>
-              <tr><th>原始资料 / 仿真</th><td>${st.files?.sources?.length || 0} 资料 · ${st.files?.sim?.length || 0} 仿真文件</td></tr>
-              <tr><th>导出包</th><td>draft: ${st.files?.exportsDraft?.length || 0} · verified: ${st.files?.exportsVerified?.length || 0}</td></tr>
-            </tbody>
-          </table>
+          <div class="table-wrap">
+            <table>
+              <tbody>
+                <tr><th>工程目录</th><td><code>${esc(st.projectDir)}</code></td></tr>
+                <tr><th>EDA 隔离目录</th><td><code>${esc(st.eda?.dir || '尚未导入或创建')}</code></td></tr>
+                <tr><th>原理图</th><td>${st.eda?.sheets?.length || 0} 页 (${st.eda?.eschFiles?.length || 0} 文件)</td></tr>
+                <tr><th>PCB</th><td>${st.eda?.epcbFiles?.length || 0} 文件 ${st.eda?.archives?.length ? `· ${st.eda.archives.length} 归档` : ''}</td></tr>
+                <tr><th>原始资料 / 仿真</th><td>${st.files?.sources?.length || 0} 资料 · ${st.files?.sim?.length || 0} 仿真文件</td></tr>
+                <tr><th>导出包</th><td>draft: ${st.files?.exportsDraft?.length || 0} · verified: ${st.files?.exportsVerified?.length || 0}</td></tr>
+              </tbody>
+            </table>
+          </div>
           <div class="action-row">
             <button class="btn btn-sm" data-goto="schematic" type="button">看原理图 / 框图</button>
             <button class="btn btn-sm" data-goto="pcb" type="button">看 PCB / 工艺分</button>
@@ -726,7 +873,7 @@
         </div>
         <div class="card">
           <div class="card-title"><span>工作台记录（最近 ${Math.min(30, (st.events || []).length)} 条）</span></div>
-          <div class="timeline" style="max-height:260px;overflow-y:auto;">${events || '<div class="empty-state" style="padding:20px;">暂无事件记录</div>'}</div>
+          <div class="timeline" style="max-height:280px;overflow-y:auto;">${events || '<div class="empty-state" style="padding:20px;">暂无事件记录</div>'}</div>
         </div>
       </div>
 
@@ -736,8 +883,15 @@
         ${reqRows ? `<div class="table-wrap"><table><thead><tr><th>ID</th><th>分类</th><th>需求描述</th><th>来源</th><th>验证方式</th></tr></thead><tbody>${reqRows}</tbody></table></div>` : '<div class="empty-state" style="padding:18px;">尚未录入需求条目</div>'}
       </div>`;
 
+    requestAnimationFrame(() => {
+      $$('[data-target-offset]', $('#main-content')).forEach((el) => {
+        el.style.strokeDashoffset = el.dataset.targetOffset;
+      });
+    });
+    animateKpiNumbers($('#main-content'));
+
     $$('[data-goto]', $('#main-content')).forEach((b) => {
-      b.addEventListener('click', () => { store.tab = b.dataset.goto; renderSidebar(); renderActiveTab(); });
+      b.addEventListener('click', () => switchTab(b.dataset.goto));
     });
     $('#btn-copy-ann-prompt')?.addEventListener('click', () => {
       copyText(`请处理我在 PCB Copilot Studio 监督页留下的 ${openAnns.length} 条审图批注（运行 node scripts/project-manager.mjs check-annotations 查看）。`);
@@ -790,16 +944,16 @@
         </div>
       </div>
       <div class="field-label">PCB 布线画法轴（<code>meta.pcbRouteMode</code>）</div>
-      <div class="choice-grid" id="cg-routemode">
-        <button type="button" class="choice-card ${selectedRouteMode === 'router' ? 'selected' : ''}" data-val="router">
+      <div class="choice-grid cols-3" id="cg-routemode">
+        <button type="button" class="choice-card spotlight-card ${selectedRouteMode === 'router' ? 'selected' : ''}" data-val="router">
           <strong>router · 布线器</strong>
           <span>快、极省 token、下限高；批量求解后 <code>plan-apply</code>。</span>
         </button>
-        <button type="button" class="choice-card ${selectedRouteMode === 'hybrid' ? 'selected' : ''}" data-val="hybrid">
-          <strong>hybrid · 混合（推荐）</strong>
+        <button type="button" class="choice-card spotlight-card ${selectedRouteMode === 'hybrid' ? 'selected' : ''}" data-val="hybrid">
+          <strong>hybrid · 混合 <span class="pill pill-ok" style="font-size:10px;padding:0 6px;margin-left:3px;">推荐</span></strong>
           <span>关键网（电源/热回路/去耦/晶振/差分）精控锁定 + 其余批量求解。</span>
         </button>
-        <button type="button" class="choice-card ${selectedRouteMode === 'manual' ? 'selected' : ''}" data-val="manual">
+        <button type="button" class="choice-card spotlight-card ${selectedRouteMode === 'manual' ? 'selected' : ''}" data-val="manual">
           <strong>manual · AI 手绘</strong>
           <span>上限最高，但慢且耗 token；强制单网 2–3 次止损。</span>
         </button>
@@ -1106,19 +1260,20 @@
     let contentW = 1000;
     let contentH = 700;
 
-    const applyTransform = () => {
+    const applyTransform = (smooth = false) => {
+      canvas.classList.toggle('smooth-zoom', smooth);
       canvas.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
       status.textContent = `${Math.round(scale * 100)}%${isAnnotate() && !ro ? ' · 批注模式（点击图面落针）' : ' · 滚轮缩放 / 拖拽平移'}`;
     };
 
-    const fit = () => {
+    const fit = (smooth = false) => {
       const rect = stageEl.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       scale = Math.min((rect.width - 28) / contentW, (rect.height - 28) / contentH);
       if (!Number.isFinite(scale) || scale <= 0) scale = 1;
       tx = (rect.width - contentW * scale) / 2;
       ty = (rect.height - contentH * scale) / 2;
-      applyTransform();
+      applyTransform(smooth);
     };
 
     if (svgText) {
@@ -1245,7 +1400,7 @@
       tx = cx - (cx - tx) * (next / scale);
       ty = cy - (cy - ty) * (next / scale);
       scale = next;
-      applyTransform();
+      applyTransform(true);
     };
 
     return { fit, zoom, applyTransform };
@@ -1296,7 +1451,7 @@
         ${openCount ? `<button id="ann-copy" class="btn btn-sm" type="button">复制提示</button>` : ''}
       </div>
       ${ro ? '<p style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">只读模式，不可添加批注。</p>' : '<p style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">打开「点选批注」后点击左侧图面即可落针。</p>'}
-      ${items.length === 0 ? '<div class="empty-state" style="padding:20px;">本页暂无批注</div>' : items.map((a, idx) => `
+      ${items.length === 0 ? `<div class="empty-state" style="padding:26px 14px;"><div class="empty-ico">${ICONS.pin}</div>本页暂无批注</div>` : items.map((a, idx) => `
         <div class="ann-item ${a.status === 'resolved' ? 'resolved' : ''}">
           <div class="ann-item-head">
             <span class="ann-num">${idx + 1}</span>
@@ -1355,13 +1510,13 @@
         <span id="sch-hover" class="pill">就绪</span>
       </div>
       <div class="viewer-layout">
-        <div>
+        <div class="viewer-shell">
           <div class="viewer-toolbar">
             <select id="sch-select" class="select-ctrl">${options.map((o) => `<option value="${esc(o.id)}" ${o.id === store.schPage ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
             ${!SNAPSHOT && !cur.img ? `<button id="sch-wm" class="btn btn-sm ${store.schWatermark ? 'active' : ''}" type="button">草稿水印</button>` : ''}
             ${!SNAPSHOT && cur.sheet ? `<button id="sch-hl" class="btn btn-sm ${store.schHighlights ? 'active' : ''}" type="button">审计高亮</button>` : ''}
-            <button id="sch-zi" class="btn btn-sm" type="button">+</button>
-            <button id="sch-zo" class="btn btn-sm" type="button">-</button>
+            <button id="sch-zi" class="btn btn-sm" type="button" title="放大">+</button>
+            <button id="sch-zo" class="btn btn-sm" type="button" title="缩小">−</button>
             <button id="sch-fit" class="btn btn-sm" type="button">适配</button>
             ${ro ? '' : `<button id="sch-ann-btn" class="btn btn-sm ${store.schAnnotate ? 'active' : ''}" type="button">点选批注</button>`}
           </div>
@@ -1420,7 +1575,7 @@
     $('#sch-hl')?.addEventListener('click', () => { store.schHighlights = !store.schHighlights; renderSchematic(); });
     $('#sch-zi').addEventListener('click', () => ctrl.zoom(1.25));
     $('#sch-zo').addEventListener('click', () => ctrl.zoom(0.8));
-    $('#sch-fit').addEventListener('click', () => ctrl.fit());
+    $('#sch-fit').addEventListener('click', () => ctrl.fit(true));
     $('#sch-ann-btn')?.addEventListener('click', () => {
       store.schAnnotate = !store.schAnnotate;
       $('#sch-ann-btn').classList.toggle('active', store.schAnnotate);
@@ -1452,7 +1607,7 @@
       </div>
       ${hasPcb ? `
       <div class="viewer-layout">
-        <div>
+        <div class="viewer-shell">
           <div class="viewer-toolbar">
             ${layerBtns}
             ${!SNAPSHOT ? `
@@ -1461,14 +1616,14 @@
               ${nets.map((n) => `<option value="${esc(n)}" ${n === store.pcbNet ? 'selected' : ''}>${esc(n)}</option>`).join('')}
             </select>
             <button id="pcb-rn" class="btn btn-sm ${store.pcbRatsnest ? 'active' : ''}" type="button">飞线</button>
-            <select id="pcb-ov" class="select-ctrl" style="max-width:130px;">
+            <select id="pcb-ov" class="select-ctrl" style="max-width:136px;">
               <option value="audit" ${store.pcbOverlay === 'audit' ? 'selected' : ''}>标记：审计</option>
               <option value="craft" ${store.pcbOverlay === 'craft' ? 'selected' : ''}>标记：工艺扣分</option>
               <option value="none" ${store.pcbOverlay === 'none' ? 'selected' : ''}>标记：关闭</option>
             </select>
             <button id="pcb-th" class="btn btn-sm" type="button">${store.pcbTheme === 'dark' ? '亮底' : '暗底'}</button>` : ''}
-            <button id="pcb-zi" class="btn btn-sm" type="button">+</button>
-            <button id="pcb-zo" class="btn btn-sm" type="button">-</button>
+            <button id="pcb-zi" class="btn btn-sm" type="button" title="放大">+</button>
+            <button id="pcb-zo" class="btn btn-sm" type="button" title="缩小">−</button>
             <button id="pcb-fit" class="btn btn-sm" type="button">适配</button>
             ${ro ? '' : `<button id="pcb-ann-btn" class="btn btn-sm ${store.pcbAnnotate ? 'active' : ''}" type="button">点选批注</button>`}
           </div>
@@ -1568,7 +1723,7 @@
     $('#pcb-th')?.addEventListener('click', () => { store.pcbTheme = store.pcbTheme === 'dark' ? 'light' : 'dark'; renderPcb(); });
     $('#pcb-zi').addEventListener('click', () => ctrl.zoom(1.25));
     $('#pcb-zo').addEventListener('click', () => ctrl.zoom(0.8));
-    $('#pcb-fit').addEventListener('click', () => ctrl.fit());
+    $('#pcb-fit').addEventListener('click', () => ctrl.fit(true));
     $('#pcb-ann-btn')?.addEventListener('click', () => {
       store.pcbAnnotate = !store.pcbAnnotate;
       $('#pcb-ann-btn').classList.toggle('active', store.pcbAnnotate);
@@ -1595,42 +1750,61 @@
       el.innerHTML = '<div class="empty-state" style="padding:18px;">暂无工艺评分数据</div>';
       return;
     }
-    const dims = Object.entries(c.dimensions || {}).map(([k, d]) => {
+    const totalScore = Math.max(0, Math.min(100, Number(c.score ?? 0)));
+    const ringR = 40;
+    const ringCirc = 2 * Math.PI * ringR;
+    const ringTarget = ringCirc * (1 - totalScore / 100);
+    const ringColor = c.blocked ? '#ef4444' : totalScore >= 88 ? '#10b981' : totalScore >= 72 ? '#14b8a6' : totalScore >= 55 ? '#f59e0b' : '#ef4444';
+
+    const dims = Object.entries(c.dimensions || {}).map(([k, d], i) => {
       const score = Number(d.score ?? 0);
       const cls = score >= 88 ? 'ok' : score >= 72 ? '' : score >= 55 ? 'warn' : 'danger';
       return `
         <div class="dim-row">
           <span>${esc(DIM_LABELS[k] || k)}</span>
-          <div class="bar-track"><div class="bar-fill ${cls}" style="width:${Math.max(0, Math.min(100, score))}%"></div></div>
+          <div class="bar-track"><div class="bar-fill ${cls}" style="transition-delay:${i * 55}ms" data-bar-width="${Math.max(0, Math.min(100, score))}%"></div></div>
           <span class="num">${score.toFixed(1)}</span>
         </div>`;
     }).join('');
-    const fixes = (c.topFixes || []).map((f) => `<tr><td><code>${esc(f.rule)}</code></td><td class="num">-${f.points}</td><td>${esc(f.message)}</td></tr>`).join('');
+    const fixes = (c.topFixes || []).map((f) => `<tr><td class="cell-nowrap"><code>${esc(f.rule)}</code></td><td class="num">-${f.points}</td><td>${esc(f.message)}</td></tr>`).join('');
 
     el.innerHTML = `
       <div class="card-title">
         <span>PCB 大师 6 维工艺评分</span>
-        ${!SNAPSHOT ? `<select id="craft-prof" class="select-ctrl">
+        ${!SNAPSHOT ? `<select id="craft-prof" class="select-ctrl" style="width:auto;min-width:155px;">
           ${['balanced', 'hand-solder', 'smt-compact', 'exam'].map((p) => `<option value="${p}" ${p === store.craftProfile ? 'selected' : ''}>画像：${p}</option>`).join('')}
         </select>` : `<span class="pill">画像：${esc(c.profile)}</span>`}
       </div>
       ${c.blocked ? `<div class="banner banner-danger">存在 ${c.blockingCount} 项硬阻断缺陷（必须先修复，不以美观分掩盖）</div>` : ''}
       <div class="craft-header">
-        <div class="grade-box ${c.blocked ? 'blocked' : ''}">
-          <span class="g-letter">${esc(c.blocked ? 'F' : c.rawGrade)}</span>
-          <span class="g-score">${c.score}/100</span>
+        <div class="grade-ring-box ${c.blocked ? 'blocked' : ''}">
+          <svg class="grade-ring-svg" width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">
+            <circle class="grade-ring-track" cx="48" cy="48" r="${ringR}"/>
+            <circle class="grade-ring-fill" cx="48" cy="48" r="${ringR}" stroke="${ringColor}"
+              stroke-dasharray="${ringCirc.toFixed(2)}" stroke-dashoffset="${ringCirc.toFixed(2)}" data-target-offset="${ringTarget.toFixed(2)}"/>
+          </svg>
+          <div class="grade-center">
+            <span class="g-letter" style="color:${ringColor}">${esc(c.blocked ? 'F' : c.rawGrade)}</span>
+            <span class="g-score">${c.score}/100</span>
+          </div>
         </div>
-        <div style="flex:1;">
+        <div style="flex:1;min-width:200px;">
           <strong>${esc(c.profileLabel || c.profile)}</strong>
           <p style="color:var(--muted);margin-top:3px;font-size:13px;">${esc(c.verdict)}</p>
-          <div class="pill-row" style="margin-top:6px;">
+          <div class="pill-row" style="margin-top:8px;">
             <span class="pill">${c.copperLayers}L</span>
             ${c.boardSizeMm ? `<span class="pill">${Number(c.boardSizeMm.width).toFixed(1)} × ${Number(c.boardSizeMm.height).toFixed(1)} mm</span>` : ''}
           </div>
         </div>
       </div>
-      <div style="margin-bottom:12px;">${dims}</div>
+      <div style="margin-bottom:14px;">${dims}</div>
       ${fixes ? `<div class="field-label">优先抛光项（Top ${c.topFixes.length}）</div><div class="table-wrap"><table><thead><tr><th>规则</th><th class="num">扣分</th><th>说明</th></tr></thead><tbody>${fixes}</tbody></table></div>` : ''}`;
+
+    requestAnimationFrame(() => {
+      const ringEl = $('.grade-ring-fill', el);
+      if (ringEl) ringEl.style.strokeDashoffset = ringEl.dataset.targetOffset;
+      $$('[data-bar-width]', el).forEach((b) => { b.style.width = b.dataset.barWidth; });
+    });
 
     $('#craft-prof', el)?.addEventListener('change', (e) => {
       store.craftProfile = e.target.value;
@@ -1736,10 +1910,18 @@
 
     if (!store.selectedDoc && allViewable.length > 0) store.selectedDoc = allViewable[0].path;
 
+    const iconForDoc = (name) => {
+      if (/\.(png|jpe?g|webp|svg)$/i.test(name)) return ICONS.img;
+      if (/\.(log|cir|asc)$/i.test(name)) return ICONS.terminal;
+      return ICONS.doc;
+    };
     const listHtml = allViewable.map((d) => `
       <button class="doc-btn ${store.selectedDoc === d.path ? 'active' : ''}" data-doc="${esc(d.path)}" type="button">
-        <strong>${esc(d.name)}</strong>
-        <span class="doc-size">${esc(d.path)} · ${fmtBytes(d.size)}</span>
+        <span class="doc-ico">${iconForDoc(d.name)}</span>
+        <span class="doc-btn-body">
+          <strong>${esc(d.name)}</strong>
+          <span class="doc-size">${esc(d.path)} · ${fmtBytes(d.size)}</span>
+        </span>
       </button>`).join('');
 
     const fileRows = (arr) => arr.map((f) => `
@@ -1797,8 +1979,14 @@
       } else if (/\.md$/i.test(store.selectedDoc)) {
         viewer.innerHTML = renderMarkdown(content);
       } else {
-        viewer.innerHTML = `<pre>${esc(content)}</pre>`;
+        viewer.innerHTML = `<div class="pre-wrap"><button class="btn btn-sm pre-copy-btn" type="button" data-copy-pre="1">复制</button><pre><code>${esc(content)}</code></pre></div>`;
       }
+      $$('[data-copy-pre]', viewer).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const codeEl = $('code', btn.parentElement);
+          copyText(codeEl ? codeEl.textContent : '');
+        });
+      });
     }
   }
 
@@ -1817,6 +2005,12 @@
       else loadHub();
     });
     $('#btn-refresh').addEventListener('click', () => {
+      const ico = $('.ico-spin-target', $('#btn-refresh'));
+      if (ico) {
+        ico.classList.remove('is-spinning');
+        void ico.offsetWidth;
+        ico.classList.add('is-spinning');
+      }
       if (store.currentId) loadProject(store.currentId);
       else loadHub();
       showToast('已刷新');
@@ -1824,8 +2018,10 @@
     $('#btn-render').addEventListener('click', async () => {
       if (!store.currentId) return;
       const btn = $('#btn-render');
+      const lbl = $('.btn-label', btn);
       btn.disabled = true;
-      btn.textContent = '渲染中...';
+      btn.classList.add('btn-busy');
+      if (lbl) lbl.textContent = '渲染中...';
       try {
         const res = await apiJson(`/api/project/${encodeURIComponent(store.currentId)}/render-previews`, {
           method: 'POST',
@@ -1838,7 +2034,8 @@
         showToast(`渲染失败：${err.message}`);
       } finally {
         btn.disabled = false;
-        btn.textContent = '渲染预览';
+        btn.classList.remove('btn-busy');
+        if (lbl) lbl.textContent = '渲染预览';
       }
     });
     $('#btn-export-html').addEventListener('click', () => {
@@ -1864,14 +2061,21 @@
     });
 
     $$('.nav-item').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        store.tab = btn.dataset.tab;
-        renderSidebar();
-        renderActiveTab();
-      });
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
     $('#modal-close').addEventListener('click', closeModal);
     $('#modal-backdrop').addEventListener('click', (e) => { if (e.target === $('#modal-backdrop')) closeModal(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !$('#modal-backdrop').classList.contains('hidden')) closeModal();
+    });
+    window.addEventListener('resize', updateNavIndicator, { passive: true });
+    document.addEventListener('pointermove', (e) => {
+      const card = e.target.closest?.('.spotlight-card');
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+      card.style.setProperty('--my', `${e.clientY - rect.top}px`);
+    }, { passive: true });
 
     if (SNAPSHOT) {
       loadProject(SNAPSHOT.state.id);

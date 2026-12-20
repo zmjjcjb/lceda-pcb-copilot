@@ -363,10 +363,10 @@ export function buildStandaloneHtml(projectDir, { watermark = '' } = {}) {
   const jsText = fs.readFileSync(path.join(UI_DIR, 'app.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
 
   return htmlTpl
-    .replace('<link rel="stylesheet" href="/assets/style.css" />', `<style>\n${cssText}\n</style>`)
+    .replace('<link rel="stylesheet" href="/assets/style.css" />', () => `<style>\n${cssText}\n</style>`)
     .replace(
       '<script src="/assets/app.js"></script>',
-      `<script>window.__STUDIO_SNAPSHOT__ = ${escapeInlineScriptJson(snapshotPayload)};</script>\n<script>\n${jsText}\n</script>`,
+      () => `<script>window.__STUDIO_SNAPSHOT__ = ${escapeInlineScriptJson(snapshotPayload)};</script>\n<script>\n${jsText}\n</script>`,
     );
 }
 

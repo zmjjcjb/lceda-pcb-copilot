@@ -7,34 +7,67 @@
   <link rel="stylesheet" href="/assets/style.css" />
 </head>
 <body>
+  <!-- Subtle ambient lab backdrop (pure CSS, zero external assets) -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-a"></div>
+    <div class="ambient-orb orb-b"></div>
+    <div class="ambient-grid"></div>
+  </div>
+
   <div id="app" class="app-shell">
     <header class="topbar">
       <div class="topbar-left">
         <button id="btn-home" class="brand-btn" type="button" title="返回工程大厅">
           <span class="brand-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="4" y="4" width="16" height="16" rx="2" />
-              <rect x="9" y="9" width="6" height="6" />
-              <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+            <svg width="24" height="24" viewBox="0 0 128 128" fill="none">
+              <rect x="10" y="10" width="108" height="108" rx="28" fill="url(#brandGrad)" stroke="currentColor" stroke-opacity="0.38" stroke-width="5"/>
+              <path d="M24 38 H42 M24 64 H42 M24 90 H42 M86 38 H104 M86 64 H104 M86 90 H104 M44 24 V40 M64 20 V40 M84 24 V40 M44 88 V106 M64 88 V106 M84 88 V106" stroke="#fbbf24" stroke-width="5.5" stroke-linecap="round"/>
+              <rect x="38" y="38" width="52" height="52" rx="13" fill="#07271f" stroke="#fbbf24" stroke-width="4.5"/>
+              <circle class="brand-pin-dot" cx="50" cy="50" r="4.5" fill="#34d399"/>
+              <path class="brand-wave" d="M51 72 L59 59 L67 67 L77 53" stroke="#5eead4" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+              <defs>
+                <linearGradient id="brandGrad" x1="12" y1="12" x2="116" y2="116" gradientUnits="userSpaceOnUse">
+                  <stop stop-color="#0f513f"/>
+                  <stop offset="1" stop-color="#0b3b38"/>
+                </linearGradient>
+              </defs>
             </svg>
           </span>
           <span class="brand-text">
             <strong>PCB Copilot Studio</strong>
-            <span class="brand-ver">v2.0</span>
+            <span class="brand-ver">v2.2</span>
           </span>
         </button>
         <div class="project-picker-wrap">
           <select id="project-select" class="select-ctrl" aria-label="切换工程"></select>
         </div>
-        <div id="mode-pills" class="pill-row"></div>
+        <div id="mode-pills" class="pill-row mode-pills"></div>
       </div>
       <div class="topbar-right">
-        <span id="live-pill" class="pill live-pill" title="实时同步状态"><span class="dot"></span><span id="live-text">连接中</span></span>
-        <button id="btn-refresh" class="btn btn-sm" type="button" title="立即重新拉取工程状态">刷新</button>
-        <button id="btn-render" class="btn btn-sm" type="button" title="重新离线渲染 SVG 预览">渲染预览</button>
-        <button id="btn-export-html" class="btn btn-sm" type="button" title="下载单文件离线 HTML 快照">导出 HTML</button>
-        <button id="btn-theme" class="btn btn-sm" type="button" title="切换界面明暗主题">主题</button>
-        <button id="btn-shutdown" class="btn btn-sm btn-danger-ghost" type="button" title="停止本地 Studio 服务">退出</button>
+        <span id="live-pill" class="pill live-pill" title="实时同步状态">
+          <span class="dot-wrap"><span class="dot"></span></span>
+          <span id="live-text">连接中</span>
+        </span>
+        <button id="btn-refresh" class="btn btn-sm btn-ghost-surface btn-icon-label" type="button" title="立即重新拉取工程状态">
+          <svg class="ui-ico ico-spin-target" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span class="btn-label">刷新</span>
+        </button>
+        <button id="btn-render" class="btn btn-sm btn-ghost-surface btn-icon-label" type="button" title="重新离线渲染 SVG 预览">
+          <svg class="ui-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L7 20"/></svg>
+          <span class="btn-label">渲染预览</span>
+        </button>
+        <button id="btn-export-html" class="btn btn-sm btn-ghost-surface btn-icon-label" type="button" title="下载单文件离线 HTML 快照">
+          <svg class="ui-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 19h14"/></svg>
+          <span class="btn-label">导出 HTML</span>
+        </button>
+        <button id="btn-theme" class="btn btn-sm btn-ghost-surface btn-theme" type="button" title="切换界面明暗主题" aria-label="切换主题">
+          <span class="theme-ico" aria-hidden="true"></span>
+          <span class="btn-label theme-label">主题</span>
+        </button>
+        <button id="btn-shutdown" class="btn btn-sm btn-danger-ghost btn-icon-label" type="button" title="停止本地 Studio 服务">
+          <svg class="ui-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg>
+          <span class="btn-label">退出</span>
+        </button>
       </div>
     </header>
 
@@ -44,21 +77,71 @@
     <!-- Active Project Workbench -->
     <div id="workspace-view" class="workspace-view hidden">
       <aside class="sidebar">
-        <div class="sidebar-section">
-          <div class="sidebar-label">六阶段进度</div>
-          <ol id="stage-stepper" class="stage-stepper"></ol>
+        <div class="sidebar-section stepper-card">
+          <div class="sidebar-head-row">
+            <span class="sidebar-label">六阶段进度</span>
+            <span id="stepper-summary" class="stepper-summary">0/6</span>
+          </div>
+          <div class="stepper-track-wrap">
+            <ol id="stage-stepper" class="stage-stepper"></ol>
+          </div>
         </div>
         <nav class="sidebar-nav" aria-label="工作台视图">
-          <button class="nav-item active" data-tab="overview" type="button"><span>总览与监督</span><span class="badge hidden" data-badge="overview"></span></button>
-          <button class="nav-item" data-tab="confirm" type="button"><span>待我确认</span><span class="badge badge-warn hidden" data-badge="confirm"></span></button>
-          <button class="nav-item" data-tab="bom" type="button"><span>方案与 BOM</span><span class="badge hidden" data-badge="bom"></span></button>
-          <button class="nav-item" data-tab="schematic" type="button"><span>原理图预览</span><span class="badge badge-warn hidden" data-badge="schematic"></span></button>
-          <button class="nav-item" data-tab="pcb" type="button"><span>PCB 与工艺</span><span class="badge badge-warn hidden" data-badge="pcb"></span></button>
-          <button class="nav-item" data-tab="audit" type="button"><span>审查与试布</span><span class="badge badge-danger hidden" data-badge="audit"></span></button>
-          <button class="nav-item" data-tab="docs" type="button"><span>报告与导出</span><span class="badge hidden" data-badge="docs"></span></button>
+          <div id="nav-indicator" class="nav-indicator" aria-hidden="true"></div>
+          <button class="nav-item active" data-tab="overview" type="button">
+            <span class="nav-item-main">
+              <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/></svg>
+              <span>总览与监督</span>
+            </span>
+            <span class="badge hidden" data-badge="overview"></span>
+          </button>
+          <button class="nav-item" data-tab="confirm" type="button">
+            <span class="nav-item-main">
+              <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>待我确认</span>
+            </span>
+            <span class="badge badge-warn hidden" data-badge="confirm"></span>
+          </button>
+          <button class="nav-item" data-tab="bom" type="button">
+            <span class="nav-item-main">
+              <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+              <span>方案与 BOM</span>
+            </span>
+            <span class="badge hidden" data-badge="bom"></span>
+          </button>
+          <button class="nav-item" data-tab="schematic" type="button">
+            <span class="nav-item-main">
+              <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2-4 4 8 2-4h6"/><rect x="2" y="4" width="20" height="16" rx="4"/></svg>
+              <span>原理图预览</span>
+            </span>
+            <span class="badge badge-warn hidden" data-badge="schematic"></span>
+          </button>
+          <button class="nav-item" data-tab="pcb" type="button">
+            <span class="nav-item-main">
+              <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><rect x="9" y="9" width="6" height="6" rx="1.5"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 15h3M1 9h3M1 15h3"/></svg>
+              <span>PCB 与工艺</span>
+            </span>
+            <span class="badge badge-warn hidden" data-badge="pcb"></span>
+          </button>
+          <button class="nav-item" data-tab="audit" type="button">
+            <span class="nav-item-main">
+              <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+              <span>审查与试布</span>
+            </span>
+            <span class="badge badge-danger hidden" data-badge="audit"></span>
+          </button>
+          <button class="nav-item" data-tab="docs" type="button">
+            <span class="nav-item-main">
+              <svg class="nav-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+              <span>报告与导出</span>
+            </span>
+            <span class="badge hidden" data-badge="docs"></span>
+          </button>
         </nav>
         <div class="sidebar-footer">
-          <div class="sidebar-label">工作台记录</div>
+          <div class="sidebar-head-row">
+            <span class="sidebar-label">工作台记录</span>
+          </div>
           <div id="mini-events" class="mini-events"></div>
         </div>
       </aside>
@@ -67,7 +150,11 @@
   </div>
 
   <!-- Toast & Modal -->
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span class="toast-dot" aria-hidden="true"></span>
+    <span id="toast-text" class="toast-text"></span>
+    <span class="toast-bar" aria-hidden="true"></span>
+  </div>
   <div id="modal-backdrop" class="modal-backdrop hidden">
     <div id="modal-box" class="modal-box" role="dialog" aria-modal="true">
       <div class="modal-head">

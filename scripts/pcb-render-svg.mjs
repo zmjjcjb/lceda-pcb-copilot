@@ -369,8 +369,11 @@ export function renderPcbSvg(model, opts = {}) {
       if (!String(it.rule || '').startsWith('pcb.')) continue;
       const mx = round2(it.loc.x);
       const my = round2(sy(it.loc.y));
+      const alignLeft = mx > vx + vw * 0.68;
+      const lx = alignLeft ? mx - rMark - 8 : mx + rMark + 8;
+      const anchor = alignLeft ? 'end' : 'start';
       out.push(`<circle cx="${mx}" cy="${my}" r="${rMark}" fill="none" stroke="${it.col}" stroke-width="6"/>`);
-      out.push(`<text x="${mx + rMark + 8}" y="${my}" font-family="${font}" font-size="${round2(uiScale * 0.72)}" fill="${it.col}" dominant-baseline="central">${escXml(it.rule.replace(/^pcb\./, ''))}</text>`);
+      out.push(`<text x="${round2(lx)}" y="${my}" font-family="${font}" font-size="${round2(uiScale * 0.72)}" fill="${it.col}" text-anchor="${anchor}" dominant-baseline="central">${escXml(it.rule.replace(/^pcb\./, ''))}</text>`);
       markerCount += 1;
     }
     out.push(`</g>`);
