@@ -336,6 +336,80 @@ try {
     `Steiner off-grid T-junction must not produce acute/0° hairpin bends: ${JSON.stringify(teeCraft.dimensions.routing.deductions)}`,
   );
 
+  // 10. Differential-pair length-matching trombone tuning (USB_DP / USB_DM)
+  const dpRaw = {
+    copperLayers: 2,
+    outline: { points: [[0, 0], [1000, 0], [1000, 700], [0, 700]], bbox: { minX: 0, minY: 0, maxX: 1000, maxY: 700 } },
+    rules: { source: 'live', clearanceMil: 5, trackWidthMil: 6, trackWidthMinMil: 5, viaDrillMil: 12, viaDiameterMil: 24, copperToEdgeMil: 10 },
+    components: [
+      { primitiveId: 'C1', designator: 'U1', layer: 1, x: 150, y: 350, pads: [
+        { primitiveId: 'U1-1', padNumber: '1', net: 'USB_DP', layer: 1, x: 150, y: 300, width: 24, height: 24, shape: ['RECT', 24, 24, 0] },
+        { primitiveId: 'U1-2', padNumber: '2', net: 'USB_DM', layer: 1, x: 260, y: 400, width: 24, height: 24, shape: ['RECT', 24, 24, 0] },
+      ] },
+      { primitiveId: 'C2', designator: 'U2', layer: 1, x: 750, y: 350, pads: [
+        { primitiveId: 'U2-1', padNumber: '1', net: 'USB_DP', layer: 1, x: 750, y: 300, width: 24, height: 24, shape: ['RECT', 24, 24, 0] },
+        { primitiveId: 'U2-2', padNumber: '2', net: 'USB_DM', layer: 1, x: 750, y: 400, width: 24, height: 24, shape: ['RECT', 24, 24, 0] },
+      ] },
+    ],
+    copper: { lines: [], vias: [], regions: [] },
+  };
+  const dpModel = extractPcbModelFromBoardDump(dpRaw, 'dp.json');
+  const dpRes = solveRouting(dpModel, { beautify: true, rerouteAll: true, stepMil: 10, passes: 8, widthMil: 6, clearanceMil: 5 });
+  assert.equal(dpRes.report.summary.routedNets, 2, 'USB_DP and USB_DM both route cleanly');
+  assert.equal(dpRes.report.applyable, true);
+  assert.equal(dpRes.report.summary.preflightBlockers, 0);
+  const dpLen = (net) => dpRes.plan.find((e) => e.net === net).lines.reduce((s, l) => s + Math.hypot(l.X2 - l.X1, l.Y2 - l.Y1), 0);
+  const dpSkew = Math.abs(dpLen('USB_DP') - dpLen('USB_DM'));
+  assert.ok(dpSkew <= 50, `diff-pair skew must be tuned <= 50 mil, got ${dpSkew.toFixed(2)} mil (tune=${JSON.stringify(dpRes.report.diffPairTuning)})`);
+  assert.ok(dpRes.report.diffPairTuning.length === 1, 'expected diffPairTuning record for USB pair');
+
+  // 11. Additive companion GND return vias beside forced high-speed layer transition
+  const hsRaw = {
+    copperLayers: 2,
+    outline: { points: [[0, 0], [1000, 0], [1000, 700], [0, 700]], bbox: { minX: 0, minY: 0, maxX: 1000, maxY: 700 } },
+    rules: { source: 'live', clearanceMil: 5, trackWidthMil: 6, trackWidthMinMil: 5, viaDrillMil: 12, viaDiameterMil: 24, copperToEdgeMil: 10 },
+    components: [
+      { primitiveId: 'A1', designator: 'A1', layer: 1, x: 200, y: 350, pads: [{ primitiveId: 'A1-1', padNumber: '1', net: 'SPI_SCK', layer: 1, x: 200, y: 350, width: 30, height: 30, shape: ['RECT', 30, 30, 0] }] },
+      { primitiveId: 'A2', designator: 'A2', layer: 1, x: 800, y: 350, pads: [{ primitiveId: 'A2-1', padNumber: '1', net: 'SPI_SCK', layer: 1, x: 800, y: 350, width: 30, height: 30, shape: ['RECT', 30, 30, 0] }] },
+      { primitiveId: 'G1', designator: 'G1', layer: 1, x: 100, y: 100, pads: [{ primitiveId: 'G1-1', padNumber: '1', net: 'GND', layer: 12, x: 100, y: 100, width: 40, height: 40, shape: ['ELLIPSE', 40, 40] }] },
+    ],
+    copper: {
+      lines: [{ primitiveId: 'BLK_WALL', net: 'BLOCKER', layer: 1, x1: 500, y1: 15, x2: 500, y2: 685, width: 12, locked: true }],
+      vias: [{ primitiveId: 'GV0', net: 'GND', x: 100, y: 100, holeDiameter: 12, viaDiameter: 24 }],
+      regions: [],
+    },
+  };
+  const hsModel = extractPcbModelFromBoardDump(hsRaw, 'hs.json');
+  const hsRes = solveRouting(hsModel, { beautify: true, rerouteAll: true, stepMil: 10, passes: 8, widthMil: 6, clearanceMil: 5, nets: ['SPI_SCK'] });
+  assert.equal(hsRes.report.summary.routedNets, 1, 'SPI_SCK routes across blocker wall via Bottom');
+  assert.equal(hsRes.report.applyable, true);
+  assert.equal(hsRes.report.summary.preflightBlockers, 0);
+  assert.ok(!hsRes.plan.some((e) => e.net === 'GND'), 'companion GND vias must NEVER emit a net:GND replacement in plan[]');
+  assert.ok(hsRes.report.companionGndVias.length >= 1, 'expected additive companion GND return vias beside SPI_SCK vias');
+  for (const gv of hsRes.report.companionGndVias) {
+    assert.ok(gv.distMil <= 78, `companion GND via too far from signal via: ${gv.distMil} mil`);
+  }
+  const hsLines = [
+    ...hsModel.copperLines,
+    ...hsRes.plan.flatMap((e) => e.lines.map((ln, idx) => ({ id: `${e.net}:${idx}`, net: e.net, layerId: hsRes.report.signalLayerIds[ln.Layer] ?? 1, x1: ln.X1, y1: ln.Y1, x2: ln.X2, y2: ln.Y2, width: ln.Width || e.width }))),
+  ];
+  const hsVias = [
+    ...hsModel.vias,
+    ...hsRes.plan.flatMap((e) => e.vias.map(([x, y], idx) => ({ id: `${e.net}:v${idx}`, net: e.net, x, y, holeDiameter: 12, viaDiameter: 24, viaType: 'NORMAL' }))),
+    ...hsRes.report.companionGndVias.map((v, idx) => ({ id: `CGND:${idx}`, net: 'GND', x: v.x, y: v.y, holeDiameter: 12, viaDiameter: 24, viaType: 'SUTURE' })),
+  ];
+  const hsCraft = evaluatePcbCraft({ ...hsModel, copperLines: hsLines, lines: hsLines, vias: hsVias }, { profile: 'hand-solder' });
+  assert.ok(
+    !hsCraft.dimensions.returnPath.deductions.some((d) => d.rule === 'craft.return.missing-companion-gnd-via'),
+    `companion GND vias must clear missing-companion-gnd-via: ${JSON.stringify(hsCraft.dimensions.returnPath.deductions)}`,
+  );
+
+  // 12. Via minimization: high-speed net with clean single-layer detour avoids > 2 vias
+  const hsSigEntry = hsRes.plan.find((e) => e.net === 'SPI_SCK');
+  assert.ok(hsSigEntry.vias.length <= 2, `SPI_SCK should use <= 2 vias, got ${hsSigEntry.vias.length}`);
+  const hsInvoke = buildPlanInvokeScript(hsRes.plan, { signalLayerIds: hsRes.report.signalLayerIds, companionGndVias: hsRes.report.companionGndVias });
+  assert.ok(hsInvoke.includes('COMPANION_GND_VIAS') && hsInvoke.includes("'GND'"), 'buildPlanInvokeScript must emit additive companion GND vias');
+
   console.log('ALL_PCB_ROUTE_TESTS_PASSED', { routed: report.summary.routedNets, newLines: report.summary.newLines, newVias: report.summary.newVias });
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });

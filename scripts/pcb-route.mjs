@@ -425,7 +425,7 @@ function simplifySegments(rawSegs) {
  * 在应用前使用静态审查器的几何间距门禁检查路由计划，拦截栅格上看似可行、
  * 坐标恢复后却产生真实异网相交的计划。
  */
-export function auditRoutingPlan(model, plan, { signalLayerIds = model.signalLayerIds || [1, 2], clearanceMil = model.rules?.clearanceMil ?? 6, viaDrillMil = 12, viaOdMil = 24 } = {}) {
+export function auditRoutingPlan(model, plan, { signalLayerIds = model.signalLayerIds || [1, 2], clearanceMil = model.rules?.clearanceMil ?? 6, viaDrillMil = 12, viaOdMil = 24, companionGndVias = [] } = {}) {
   const plannedLines = [];
   const plannedVias = [];
   const plannedNets = new Set();
@@ -459,6 +459,19 @@ export function auditRoutingPlan(model, plan, { signalLayerIds = model.signalLay
         locked: false,
       });
     }
+  }
+  for (let i = 0; i < (companionGndVias || []).length; i += 1) {
+    const v = companionGndVias[i];
+    plannedVias.push({
+      id: `plan:companion:gnd:${i}`,
+      net: v.net || 'GND',
+      x: Number(v.x),
+      y: Number(v.y),
+      holeDiameter: Number(viaDrillMil) || 12,
+      viaDiameter: Number(viaOdMil) || 24,
+      viaType: 'SUTURE',
+      locked: false,
+    });
   }
   const baseFindings = { blocker: [], warning: [], info: [], pass: [] };
   const previewFindings = { blocker: [], warning: [], info: [], pass: [] };
@@ -609,6 +622,9 @@ export function solveRouting(model, opts = {}) {
     if (!isSmallPassiveComp(comp)) return null;
     return comp.pads.find((p) => p !== pad) || null;
   };
+
+  // Shared high-speed / clock / diff-pair matcher (aligned with pcb-craft-score.mjs)
+  const isHighSpeedSignalNet = (net) => /(CLK|SCK|SCLK|MCLK|BCLK|LRCLK|XTAL|OSC|USB|D[PM]|ETH|RMII|MDIO|SDIO|QSPI|SPI|MOSI|MISO|CAN|HDMI|MIPI|PCIE|SWCLK|SWDIO|I2C|SCL|SDA)/i.test(String(net || ''));
 
   // Detect differential-pair nets from explicit metadata & conservative suffix matching
   const diffPairNetSet = new Set();
@@ -1148,7 +1164,6 @@ export function solveRouting(model, opts = {}) {
     const minPadGap = isRectSmd ? Math.max(clearance, 2) : 1;
     const rawStubW = getPadStubWidth(pad, trackWidth, isPower, false);
     const effectiveNeckW = rawStubW < trackWidth ? rawStubW : widthSignal;
-    const useGridForW = (w) => (isPower && w > widthSignal && staticOwnerPower ? staticOwnerPower : staticOwner);
     const cx = toGx(pad.x);
     const cy = toGy(pad.y);
     const maxSteps = Math.max(6, Math.ceil((Math.max(ext.ex, ext.ey) + clearance + step * 2) / step) + 2);
@@ -1437,6 +1452,7 @@ export function solveRouting(model, opts = {}) {
   // Reusable A* buffers
   const gScore = new Float32Array(totalCells);
   const botRun = new Float32Array(totalCells);
+  const viaUsed = new Uint8Array(totalCells);
   const parent = new Int32Array(totalCells);
   const parentDir = new Int8Array(totalCells);
   const stamp = new Int32Array(totalCells);
@@ -1538,6 +1554,7 @@ export function solveRouting(model, opts = {}) {
       stamp[s.idx] = tick;
       gScore[s.idx] = s.initCost;
       botRun[s.idx] = signalLayerIds[s.li] === 2 ? step : 0;
+      viaUsed[s.idx] = 0;
       parent[s.idx] = -1;
       parentDir[s.idx] = s.dir;
       heap.push(s.idx, s.initCost + calcH(s.gx, s.gy) * 1.05);
@@ -1684,12 +1701,27 @@ export function solveRouting(model, opts = {}) {
           else botPenalty = moveCost * 4.0 * botScale;
         }
 
+        // Soft 3W crosstalk preference for high-speed & differential-pair signals (Eric Bogatin)
+        let crosstalkCost = 0;
+        if (beautify && useAesthetics && (task.isDiffPair || isHighSpeedSignalNet(task.net)) && other === 0 && !isGoal && !ownCoreEndpoint) {
+          for (let ci = 0; ci < 4; ci += 1) {
+            const [cdx, cdy] = CARDINAL_DIRS[ci];
+            const cx = ngx + cdx;
+            const cy = ngy + cdy;
+            if (cx >= 0 && cx < nx && cy >= 0 && cy < ny && otherNetCountAt(cellIdx(li, cx, cy), nid) > 0) {
+              crosstalkCost = step * 0.35;
+              break;
+            }
+          }
+        }
+
         const congCost = other > 0 ? (1 + historyCost[nIdx]) * (1 + presentPenalty * other) * step * 1.4 : 0;
-        const candG = curG + moveCost + bendCost + jogPenalty + layerBias + botPenalty + congCost + goalExtra;
+        const candG = curG + moveCost + bendCost + jogPenalty + layerBias + botPenalty + crosstalkCost + congCost + goalExtra;
         if (stamp[nIdx] !== tick || candG < gScore[nIdx]) {
           stamp[nIdx] = tick;
           gScore[nIdx] = candG;
           botRun[nIdx] = nextBot;
+          viaUsed[nIdx] = viaUsed[cur];
           parent[nIdx] = cur;
           parentDir[nIdx] = di;
           if (matchedGoal) goalChoice.set(nIdx, matchedGoal);
@@ -1702,6 +1734,8 @@ export function solveRouting(model, opts = {}) {
         const pIdx = gy * nx + gx;
         const vOther = otherNetViaCountAt(pIdx, nid);
         if (!allowCongestion && vOther > 0) continue;
+        // Progressive via budget penalty: discourage 3rd+ vias on ordinary/high-speed signal nets
+        const stepViaCost = (beautify && !task.isPower && viaUsed[cur] >= 2) ? effectiveViaCost * 2.4 : effectiveViaCost;
         for (let nli = 0; nli < numLayers; nli += 1) {
           if (nli === li) continue;
           const nIdx = cellIdx(nli, gx, gy);
@@ -1721,12 +1755,13 @@ export function solveRouting(model, opts = {}) {
           }
           if (!allowCongestion && tOther > 0) continue;
           const other = Math.max(vOther, tOther);
-          const congCost = other > 0 ? (1 + historyCost[nIdx]) * (1 + presentPenalty * other) * effectiveViaCost : 0;
-          const candG = curG + effectiveViaCost + congCost;
+          const congCost = other > 0 ? (1 + historyCost[nIdx]) * (1 + presentPenalty * other) * stepViaCost : 0;
+          const candG = curG + stepViaCost + congCost;
           if (stamp[nIdx] !== tick || candG < gScore[nIdx]) {
             stamp[nIdx] = tick;
             gScore[nIdx] = candG;
             botRun[nIdx] = signalLayerIds[nli] === 2 ? step : 0;
+            viaUsed[nIdx] = Math.min(255, viaUsed[cur] + 1);
             parent[nIdx] = cur;
             parentDir[nIdx] = 8;
             heap.push(nIdx, candG + calcH(gx, gy) * 1.05);
@@ -1991,6 +2026,32 @@ export function solveRouting(model, opts = {}) {
       ripupNet(np.net);
       for (const bn of chosen) ripupNet(bn);
       for (const bn of chosen) restoreNet(bn, snaps.get(bn));
+    }
+  }
+
+  // Post-route Via Minimization Sweep (Freerouting / Rick Hartley): re-try non-power nets with > 2 vias
+  const countNetVias = (np) => {
+    const centers = new Set();
+    for (const t of np.tasks) {
+      const r = taskRoutes.get(t.taskId);
+      if (r?.stamped?.viaCenters) {
+        for (const c of r.stamped.viaCenters) centers.add(c);
+      }
+    }
+    return centers.size;
+  };
+  if (beautify && numLayers > 1) {
+    for (const np of netPlans) {
+      if (np.isPower || !isNetFullyRouted(np) || netHasConflict(np)) continue;
+      const oldVias = countNetVias(np);
+      if (oldVias <= 2) continue;
+      const snap = ripupNet(np.net);
+      const ok = routeWholeNet(np, 0, false, true, { viaCostOverride: viaCost * 2.5 });
+      const newVias = ok ? countNetVias(np) : Infinity;
+      if (!ok || netHasConflict(np) || newVias >= oldVias) {
+        ripupNet(np.net);
+        restoreNet(np.net, snap);
+      }
     }
   }
 
@@ -2356,9 +2417,31 @@ export function solveRouting(model, opts = {}) {
     return dedupePoly(cur);
   };
 
+  const intersectLines = (a, b, c, d) => {
+    const d1x = b.x - a.x;
+    const d1y = b.y - a.y;
+    const d2x = d.x - c.x;
+    const d2y = d.y - c.y;
+    const det = d1x * d2y - d1y * d2x;
+    if (Math.abs(det) <= 1e-3) return null;
+    const t = ((c.x - a.x) * d2y - (c.y - a.y) * d2x) / det;
+    return { x: round3(a.x + d1x * t), y: round3(a.y + d1y * t) };
+  };
+
   const slideMicroElbowsPolyline = (pts, layerId, netName, width, ownPads) => {
     if (pts.length < 3) return pts;
     const cur = dedupePoly(pts);
+    const tryReplaceCorner = (startIdx, delCount, anchorA, anchorB, inter, maxShift, refPt) => {
+      if (!inter) return false;
+      if (Math.hypot(inter.x - refPt.x, inter.y - refPt.y) > maxShift) return false;
+      if (Math.hypot(inter.x - anchorA.x, inter.y - anchorA.y) < 1.0 || Math.hypot(anchorB.x - inter.x, anchorB.y - inter.y) < 1.0) return false;
+      if (turnInteriorAngleDeg(anchorA, inter, anchorB) < 130) return false;
+      if (isOnAnyPad(layerId, inter, 1.5)) return false;
+      if (!isSegmentClearAll(layerId, anchorA.x, anchorA.y, inter.x, inter.y, width, netName, clearance, { ownPads })) return false;
+      if (!isSegmentClearAll(layerId, inter.x, inter.y, anchorB.x, anchorB.y, width, netName, clearance, { ownPads })) return false;
+      cur.splice(startIdx, delCount, inter);
+      return true;
+    };
     let changed = true;
     let guard = 0;
     while (changed && guard < 24) {
@@ -2371,143 +2454,31 @@ export function solveRouting(model, opts = {}) {
         const l1 = Math.hypot(b.x - a.x, b.y - a.y);
         const l2 = Math.hypot(c.x - b.x, c.y - b.y);
         const curDeg = turnInteriorAngleDeg(a, b, c);
-        if (Math.min(l1, l2) >= 12 && curDeg >= 130 && curDeg <= 180) continue;
-        if (Math.min(l1, l2) >= 12 && (Math.abs(curDeg - 135) <= 2 || curDeg >= 178)) continue;
+        if (Math.min(l1, l2) >= 12 && (curDeg >= 130 || Math.abs(curDeg - 135) <= 2 || curDeg >= 178)) continue;
         if (isOnAnyPad(layerId, b, 1.5)) continue;
-        // 若某端是短微折线（< 12 mil），尝试沿相邻正交/斜线延伸交点，消掉无意义小台阶与锐角。
         if (l1 < 12 && l2 >= 12 && i >= 2) {
           const prev = cur[i - 2];
-          const d1x = a.x - prev.x;
-          const d1y = a.y - prev.y;
-          const d2x = c.x - b.x;
-          const d2y = c.y - b.y;
-          const det = d1x * d2y - d1y * d2x;
-          if (Math.abs(det) > 1e-3) {
-            const t = ((b.x - prev.x) * d2y - (b.y - prev.y) * d2x) / det;
-            const ix = round3(prev.x + d1x * t);
-            const iy = round3(prev.y + d1y * t);
-            const shift = Math.hypot(ix - b.x, iy - b.y);
-            if (shift <= 18 && Math.hypot(ix - prev.x, iy - prev.y) >= 1.0 && Math.hypot(c.x - ix, c.y - iy) >= 1.0) {
-              const inter = { x: ix, y: iy };
-              const nextDeg = turnInteriorAngleDeg(prev, inter, c);
-              if (
-                nextDeg >= 130 &&
-                !isOnAnyPad(layerId, inter, 1.5) &&
-                isSegmentClearAll(layerId, prev.x, prev.y, inter.x, inter.y, width, netName, clearance, { ownPads }) &&
-                isSegmentClearAll(layerId, inter.x, inter.y, c.x, c.y, width, netName, clearance, { ownPads })
-              ) {
-                cur.splice(i - 1, 2, inter);
-                changed = true;
-                break;
-              }
-            }
+          if (tryReplaceCorner(i - 1, 2, prev, c, intersectLines(prev, a, b, c), 18, b)) {
+            changed = true;
+            break;
           }
         } else if (l2 < 12 && l1 >= 12 && i + 2 < cur.length) {
           const next = cur[i + 2];
-          const d1x = b.x - a.x;
-          const d1y = b.y - a.y;
-          const d2x = next.x - c.x;
-          const d2y = next.y - c.y;
-          const det = d1x * d2y - d1y * d2x;
-          if (Math.abs(det) > 1e-3) {
-            const t = ((c.x - a.x) * d2y - (c.y - a.y) * d2x) / det;
-            const ix = round3(a.x + d1x * t);
-            const iy = round3(a.y + d1y * t);
-            const shift = Math.hypot(ix - b.x, iy - b.y);
-            if (shift <= 18 && Math.hypot(ix - a.x, iy - a.y) >= 1.0 && Math.hypot(next.x - ix, next.y - iy) >= 1.0) {
-              const inter = { x: ix, y: iy };
-              const nextDeg = turnInteriorAngleDeg(a, inter, next);
-              if (
-                nextDeg >= 130 &&
-                !isOnAnyPad(layerId, inter, 1.5) &&
-                isSegmentClearAll(layerId, a.x, a.y, inter.x, inter.y, width, netName, clearance, { ownPads }) &&
-                isSegmentClearAll(layerId, inter.x, inter.y, next.x, next.y, width, netName, clearance, { ownPads })
-              ) {
-                cur.splice(i, 2, inter);
-                changed = true;
-                break;
-              }
-            }
+          if (tryReplaceCorner(i, 2, a, next, intersectLines(a, b, c, next), 18, b)) {
+            changed = true;
+            break;
           }
-        } else if (l2 < 12 && l1 >= 12 && i === cur.length - 2 && Math.abs(turnInteriorAngleDeg(a, b, c) - 45) < 10) {
-          const d1x = b.x - a.x;
-          const d1y = b.y - a.y;
-          const horizStub = Math.abs(c.y - b.y) < 0.2;
-          const vertStub = Math.abs(c.x - b.x) < 0.2;
-          if (horizStub && Math.abs(d1y) > 1e-3) {
-            const t = (c.y - a.y) / d1y;
-            const ix = round3(a.x + d1x * t);
-            const iy = round3(c.y);
-            if (Math.hypot(ix - b.x, iy - b.y) <= 10 && Math.hypot(ix - a.x, iy - a.y) >= 1.0 && Math.hypot(c.x - ix, c.y - iy) >= 1.0) {
-              const inter = { x: ix, y: iy };
-              if (
-                turnInteriorAngleDeg(a, inter, c) >= 130 &&
-                !isOnAnyPad(layerId, inter, 1.5) &&
-                isSegmentClearAll(layerId, a.x, a.y, inter.x, inter.y, width, netName, clearance, { ownPads }) &&
-                isSegmentClearAll(layerId, inter.x, inter.y, c.x, c.y, width, netName, clearance, { ownPads })
-              ) {
-                cur[i] = inter;
-                changed = true;
-                break;
-              }
-            }
-          } else if (vertStub && Math.abs(d1x) > 1e-3) {
-            const t = (c.x - a.x) / d1x;
-            const ix = round3(c.x);
-            const iy = round3(a.y + d1y * t);
-            if (Math.hypot(ix - b.x, iy - b.y) <= 10 && Math.hypot(ix - a.x, iy - a.y) >= 1.0 && Math.hypot(c.x - ix, c.y - iy) >= 1.0) {
-              const inter = { x: ix, y: iy };
-              if (
-                turnInteriorAngleDeg(a, inter, c) >= 130 &&
-                !isOnAnyPad(layerId, inter, 1.5) &&
-                isSegmentClearAll(layerId, a.x, a.y, inter.x, inter.y, width, netName, clearance, { ownPads }) &&
-                isSegmentClearAll(layerId, inter.x, inter.y, c.x, c.y, width, netName, clearance, { ownPads })
-              ) {
-                cur[i] = inter;
-                changed = true;
-                break;
-              }
-            }
+        } else if (l2 < 12 && l1 >= 12 && i === cur.length - 2 && Math.abs(curDeg - 45) < 10) {
+          const stubEnd = Math.abs(c.y - b.y) < 0.2 ? { x: c.x + 1, y: c.y } : (Math.abs(c.x - b.x) < 0.2 ? { x: c.x, y: c.y + 1 } : null);
+          if (stubEnd && tryReplaceCorner(i, 1, a, c, intersectLines(a, b, c, stubEnd), 10, b)) {
+            changed = true;
+            break;
           }
-        } else if (l1 < 12 && l2 >= 12 && i === 1 && Math.abs(turnInteriorAngleDeg(a, b, c) - 45) < 10) {
-          const d2x = c.x - b.x;
-          const d2y = c.y - b.y;
-          const horizStub = Math.abs(b.y - a.y) < 0.2;
-          const vertStub = Math.abs(b.x - a.x) < 0.2;
-          if (horizStub && Math.abs(d2y) > 1e-3) {
-            const t = (a.y - b.y) / d2y;
-            const ix = round3(b.x + d2x * t);
-            const iy = round3(a.y);
-            if (Math.hypot(ix - b.x, iy - b.y) <= 10 && Math.hypot(ix - a.x, iy - a.y) >= 1.0 && Math.hypot(c.x - ix, c.y - iy) >= 1.0) {
-              const inter = { x: ix, y: iy };
-              if (
-                turnInteriorAngleDeg(a, inter, c) >= 130 &&
-                !isOnAnyPad(layerId, inter, 1.5) &&
-                isSegmentClearAll(layerId, a.x, a.y, inter.x, inter.y, width, netName, clearance, { ownPads }) &&
-                isSegmentClearAll(layerId, inter.x, inter.y, c.x, c.y, width, netName, clearance, { ownPads })
-              ) {
-                cur[i] = inter;
-                changed = true;
-                break;
-              }
-            }
-          } else if (vertStub && Math.abs(d2x) > 1e-3) {
-            const t = (a.x - b.x) / d2x;
-            const ix = round3(a.x);
-            const iy = round3(b.y + d2y * t);
-            if (Math.hypot(ix - b.x, iy - b.y) <= 10 && Math.hypot(ix - a.x, iy - a.y) >= 1.0 && Math.hypot(c.x - ix, c.y - iy) >= 1.0) {
-              const inter = { x: ix, y: iy };
-              if (
-                turnInteriorAngleDeg(a, inter, c) >= 130 &&
-                !isOnAnyPad(layerId, inter, 1.5) &&
-                isSegmentClearAll(layerId, a.x, a.y, inter.x, inter.y, width, netName, clearance, { ownPads }) &&
-                isSegmentClearAll(layerId, inter.x, inter.y, c.x, c.y, width, netName, clearance, { ownPads })
-              ) {
-                cur[i] = inter;
-                changed = true;
-                break;
-              }
-            }
+        } else if (l1 < 12 && l2 >= 12 && i === 1 && Math.abs(curDeg - 45) < 10) {
+          const stubEnd = Math.abs(b.y - a.y) < 0.2 ? { x: a.x + 1, y: a.y } : (Math.abs(b.x - a.x) < 0.2 ? { x: a.x, y: a.y + 1 } : null);
+          if (stubEnd && tryReplaceCorner(i, 1, a, c, intersectLines(a, stubEnd, b, c), 10, b)) {
+            changed = true;
+            break;
           }
         }
       }
@@ -2515,7 +2486,7 @@ export function solveRouting(model, opts = {}) {
     return dedupePoly(cur);
   };
 
-  // 合并短于 6 mil 的无意义微段，保留焊盘端正交性与真实转角安全间距。
+  // 合并短于 6 mil 的微段或过孔旁 < 11.8 mil 的连续阶梯抖动，保留焊盘端正交性与真实转角安全间距。
   const collapseTinyStubSegments = (pts, layerId, netName, width, ownPads) => {
     if (pts.length < 4) return pts;
     const cur = dedupePoly(pts);
@@ -2530,7 +2501,9 @@ export function solveRouting(model, opts = {}) {
         const p2 = cur[i + 1];
         const p3 = cur[i + 2];
         const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-        if (len >= 6.0) continue;
+        const prevLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        const nextLen = Math.hypot(p3.x - p2.x, p3.y - p2.y);
+        if (!(len < 6.0 || (len < 11.8 && (prevLen < 11.8 || nextLen < 11.8)))) continue;
         if (isOnAnyPad(layerId, p1, 1.5) || isOnAnyPad(layerId, p2, 1.5)) continue;
   // Guard: never collapse a segment that touches an SMD pad into a diagonal pad exit
         if (i === 1 && isOnAnyPad(layerId, p0, 1.5)) continue;
@@ -2737,16 +2710,11 @@ export function solveRouting(model, opts = {}) {
           if (beautify || combined.length >= 4) {
             combined = collapseStaircasesPolyline(combined, layerId, task.net, smoothW, ownPads, hasStartPad, hasEndPad);
           }
-          combined = collapsePadStubJogsPolyline(combined, layerId, task.net, smoothW, ownPads);
-          combined = slideMicroElbowsPolyline(combined, layerId, task.net, smoothW, ownPads);
-          combined = collapseTinyStubSegments(combined, layerId, task.net, smoothW, ownPads);
-          combined = chamferPolylineExact(combined, layerId, task.net, smoothW, ownPads);
-        } else {
-          combined = collapsePadStubJogsPolyline(combined, layerId, task.net, smoothW, ownPads);
-          combined = slideMicroElbowsPolyline(combined, layerId, task.net, smoothW, ownPads);
-          combined = collapseTinyStubSegments(combined, layerId, task.net, smoothW, ownPads);
-          combined = chamferPolylineExact(combined, layerId, task.net, smoothW, ownPads);
         }
+        combined = collapsePadStubJogsPolyline(combined, layerId, task.net, smoothW, ownPads);
+        combined = slideMicroElbowsPolyline(combined, layerId, task.net, smoothW, ownPads);
+        combined = collapseTinyStubSegments(combined, layerId, task.net, smoothW, ownPads);
+        combined = chamferPolylineExact(combined, layerId, task.net, smoothW, ownPads);
 
         // Steiner 多桥分支若终点落在前序桥的栅格点，补一段 <= 10 mil 的短线贴合真实铜线，避免过冲产生 0° 回头线或锐角。
         if (isLastRun && route.endInfo?.isSkeletonTap && entry.lines.length > 0 && combined.length > 0) {
@@ -2828,43 +2796,6 @@ export function solveRouting(model, opts = {}) {
           } else {
             segs.push({ Layer: li, X1: p0.x, Y1: p0.y, X2: p1.x, Y2: p1.y, Width: round2(task.width), Locked: false });
           }
-        }
-
-        // Handle small-passive signal stub widening if the opposite pad is a wider power trace
-        if (!task.isPower) {
-          const checkPassiveBalance = (pad, isStartSeg) => {
-            if (!pad || segs.length === 0) return;
-            const sibling = getOtherPassivePad(pad);
-            if (!sibling || !sibling.net || !isPowerNet(sibling.net)) return;
-            const sibW = estimateKeptPadMaxWidth(sibling, true);
-            if (sibW <= 0 || sibW / task.width <= 1.8) return;
-            const ext = getPadExtents(pad);
-            const targetW = round2(Math.min(Math.floor(ext.minSide - 1), Math.max(task.width, Math.ceil(sibW / 1.75))));
-            if (targetW <= task.width || sibW / targetW > 1.85) return;
-            const segIdx = isStartSeg ? segs.findIndex((s) => s.Layer === li && Math.hypot(s.X1 - pad.x, s.Y1 - pad.y) <= 1.0) : segs.length - 1;
-            if (segIdx < 0) return;
-            const seg = segs[segIdx];
-            if (!isSegmentClearAll(layerId, seg.X1, seg.Y1, seg.X2, seg.Y2, targetW, task.net, clearance, { ownPads })) return;
-            const len = Math.hypot(seg.X2 - seg.X1, seg.Y2 - seg.Y1);
-            if (len <= 18) {
-              seg.Width = targetW;
-            } else {
-              const ux = (seg.X2 - seg.X1) / len;
-              const uy = (seg.Y2 - seg.Y1) / len;
-              const splitLen = 12;
-              if (isStartSeg) {
-                const mx = round3(seg.X1 + ux * splitLen);
-                const my = round3(seg.Y1 + uy * splitLen);
-                segs.splice(segIdx, 1, { ...seg, X2: mx, Y2: my, Width: targetW }, { ...seg, X1: mx, Y1: my });
-              } else {
-                const mx = round3(seg.X2 - ux * splitLen);
-                const my = round3(seg.Y2 - uy * splitLen);
-                segs.splice(segIdx, 1, { ...seg, X2: mx, Y2: my }, { ...seg, X1: mx, Y1: my, Width: targetW });
-              }
-            }
-          };
-          if (hasStartPad) checkPassiveBalance(route.startPad, true);
-          if (hasEndPad) checkPassiveBalance(route.goalPad, false);
         }
       }
 
@@ -3040,6 +2971,223 @@ export function solveRouting(model, opts = {}) {
     limitations.push(`Rejected ${rejectedForPreflight.size} net(s) after exact copper preflight: ${[...rejectedForPreflight].join(', ')}.`);
   }
 
+  // Post-route Differential Pair Length-Matching Trombone/Meander Tuning (Phil's Lab / KiCad)
+  const diffPairTuning = [];
+  if (beautify) {
+    const pairMap = new Map();
+    for (const [name, info] of model.nets?.entries?.() || []) {
+      if (!info?.differentialName) continue;
+      if (!pairMap.has(info.differentialName)) pairMap.set(info.differentialName, { name: info.differentialName, pos: null, neg: null });
+      const p = pairMap.get(info.differentialName);
+      if (info.isPositiveNet || /(_DP|_P|\+)$/i.test(name)) p.pos = name;
+      else p.neg = name;
+    }
+    const suffixPairs = [
+      [/^(.+)_DP$/i, '$1_DM'],
+      [/^(.+)_P$/i, '$1_N'],
+    ];
+    for (const n of planByNet.keys()) {
+      if (isPowerNet(n) || isGroundNet(n)) continue;
+      for (const [re, repl] of suffixPairs) {
+        if (!re.test(n)) continue;
+        const mate = [...planByNet.keys()].find((m) => m.toUpperCase() === n.replace(re, repl).toUpperCase());
+        if (!mate) continue;
+        const base = n.replace(re, '$1').toUpperCase();
+        if (!pairMap.has(base)) pairMap.set(base, { name: base, pos: n, neg: mate });
+      }
+    }
+    const entryLen = (e) => (e?.lines || []).reduce((s, l) => s + Math.hypot(l.X2 - l.X1, l.Y2 - l.Y1), 0);
+    const nearPadOrVia = (entry, netName, x, y, tol) => {
+      for (const [vx, vy] of entry.vias || []) {
+        if (Math.hypot(x - vx, y - vy) < tol) return true;
+      }
+      for (const pd of model.pads) {
+        if (pd.net === netName && sdfPadForRouter(x, y, pd, conservativeOval) < Math.min(tol, 6)) return true;
+      }
+      return false;
+    };
+    const selfSegClear = (entry, skipIdx, layerIdx, x1, y1, x2, y2, w) => {
+      for (let k = 0; k < entry.lines.length; k += 1) {
+        if (k === skipIdx || entry.lines[k].Layer !== layerIdx) continue;
+        const o = entry.lines[k];
+        // Adjacent segments sharing an endpoint with the candidate segment are checked separately at corners
+        if (Math.hypot(x1 - o.X1, y1 - o.Y1) < 0.2 || Math.hypot(x1 - o.X2, y1 - o.Y2) < 0.2 || Math.hypot(x2 - o.X1, y2 - o.Y1) < 0.2 || Math.hypot(x2 - o.X2, y2 - o.Y2) < 0.2) continue;
+        const d = segmentToSegmentDist(x1, y1, x2, y2, o.X1, o.Y1, o.X2, o.Y2) - w / 2 - (Number(o.Width) || entry.width) / 2;
+        if (d < clearance - 0.05) return false;
+      }
+      return true;
+    };
+    for (const dp of pairMap.values()) {
+      if (!dp.pos || !dp.neg) continue;
+      const ep = planByNet.get(dp.pos);
+      const en = planByNet.get(dp.neg);
+      if (!ep || !en || ep.failed || en.failed) continue;
+      const lp = entryLen(ep);
+      const ln = entryLen(en);
+      const beforeSkew = Math.abs(lp - ln);
+      if (beforeSkew <= 40.0) continue;
+      const shortEntry = lp < ln ? ep : en;
+      let needAdd = beforeSkew - 15.0;
+      let totalAdded = 0;
+      for (let bumpPass = 0; bumpPass < 2 && needAdd > 20; bumpPass += 1) {
+        // Prefer longest straight H/V interior segments first
+        const cands = shortEntry.lines
+          .map((seg, idx) => ({ seg, idx, len: Math.hypot(seg.X2 - seg.X1, seg.Y2 - seg.Y1), horiz: Math.abs(seg.Y2 - seg.Y1) < 0.1, vert: Math.abs(seg.X2 - seg.X1) < 0.1 }))
+          .filter((c) => (c.horiz || c.vert) && c.len >= 44)
+          .sort((a, b) => b.len - a.len);
+        let placed = false;
+        for (const c of cands) {
+          const { seg, idx, horiz } = c;
+          const layerId = Number(signalLayerIds[seg.Layer] ?? seg.Layer);
+          const w = Number(seg.Width) || shortEntry.width;
+          const bumpW = Math.max(18, round2(3 * w)); // 3W flat top
+          const dirSign = horiz ? (seg.X2 >= seg.X1 ? 1 : -1) : (seg.Y2 >= seg.Y1 ? 1 : -1);
+          const startC = horiz ? seg.X1 : seg.Y1;
+          const baseC = horiz ? seg.Y1 : seg.X1;
+          const centerOffset = c.len / 2;
+          const midC = startC + dirSign * centerOffset;
+          const mx = horiz ? midC : baseC;
+          const my = horiz ? baseC : midC;
+          if (nearPadOrVia(shortEntry, shortEntry.net, mx, my, 14)) continue;
+
+          // Try 8-point all-135° U-trombone bump (largest chamfer first to avoid staircases)
+          const baseAmpTarget = Math.min(72, Math.max(16, (needAdd + 2.343 * 9) / 2));
+          const ampList = [baseAmpTarget, baseAmpTarget * 0.85, baseAmpTarget * 0.65, 36, 26, 18];
+          for (const ch of [9, 6, 4]) {
+            const halfSpan = bumpW / 2 + 2 * ch;
+            if (c.len < 2 * halfSpan + 12) continue;
+            const sOffStart = midC - dirSign * halfSpan;
+            const sOffEnd = midC + dirSign * halfSpan;
+            const p0 = { x: round3(seg.X1), y: round3(seg.Y1) };
+            const pEnd = { x: round3(seg.X2), y: round3(seg.Y2) };
+            if (nearPadOrVia(shortEntry, shortEntry.net, horiz ? sOffStart : baseC, horiz ? baseC : sOffStart, 10)) continue;
+            if (nearPadOrVia(shortEntry, shortEntry.net, horiz ? sOffEnd : baseC, horiz ? baseC : sOffEnd, 10)) continue;
+            for (const rawAmp of ampList) {
+              const amp = round2(Math.min(72, Math.max(2 * ch + 4, rawAmp)));
+              for (const side of [1, -1]) {
+                const pt = (along, perp) => (horiz ? { x: round3(along), y: round3(baseC + perp) } : { x: round3(baseC + perp), y: round3(along) });
+                const b0 = pt(sOffStart, 0);
+                const b1 = pt(sOffStart + dirSign * ch, side * ch);
+                const b2 = pt(sOffStart + dirSign * ch, side * (amp - ch));
+                const b3 = pt(sOffStart + dirSign * 2 * ch, side * amp);
+                const b4 = pt(sOffEnd - dirSign * 2 * ch, side * amp);
+                const b5 = pt(sOffEnd - dirSign * ch, side * (amp - ch));
+                const b6 = pt(sOffEnd - dirSign * ch, side * ch);
+                const b7 = pt(sOffEnd, 0);
+                const poly = [p0, b0, b1, b2, b3, b4, b5, b6, b7, pEnd];
+                let ok = true;
+                for (let s = 1; s < poly.length; s += 1) {
+                  const a = poly[s - 1];
+                  const b = poly[s];
+                  const segL = Math.hypot(b.x - a.x, b.y - a.y);
+                  if (segL < 1.0) { ok = false; break; }
+                  if (s >= 2 && turnInteriorAngleDeg(poly[s - 2], a, b) < 130) { ok = false; break; }
+                  if (!isSegmentClearAll(layerId, a.x, a.y, b.x, b.y, w, shortEntry.net, clearance, { ownPads: [] })) { ok = false; break; }
+                  if (!selfSegClear(shortEntry, idx, seg.Layer, a.x, a.y, b.x, b.y, w)) { ok = false; break; }
+                }
+                if (ok && Math.hypot(b4.x - b3.x, b4.y - b3.y) < bumpW - 0.1) ok = false;
+                if (!ok) continue;
+                const newSegs = [];
+                for (let s = 1; s < poly.length; s += 1) {
+                  newSegs.push({ Layer: seg.Layer, X1: poly[s - 1].x, Y1: poly[s - 1].y, X2: poly[s].x, Y2: poly[s].y, Width: w, Locked: false });
+                }
+                const addedLen = round2(newSegs.reduce((acc, ns) => acc + Math.hypot(ns.X2 - ns.X1, ns.Y2 - ns.Y1), 0) - c.len);
+                if (addedLen <= 5) continue;
+                shortEntry.lines.splice(idx, 1, ...newSegs);
+                addNetToDynamicIndex(shortEntry.net, shortEntry.lines, shortEntry.vias);
+                totalAdded = round2(totalAdded + addedLen);
+                needAdd -= addedLen;
+                placed = true;
+                break;
+              }
+              if (placed) break;
+            }
+            if (placed) break;
+          }
+          if (placed) break;
+        }
+        if (!placed) break;
+      }
+      if (totalAdded > 0) {
+        diffPairTuning.push({
+          pair: dp.name,
+          tunedNet: shortEntry.net,
+          beforeSkewMil: round2(beforeSkew),
+          afterSkewMil: round2(Math.abs(entryLen(ep) - entryLen(en))),
+          addedMil: totalAdded,
+        });
+      }
+    }
+  }
+
+  // Additive Companion GND Return Vias (Rick Hartley / Phil's Lab) — never emitted as net:'GND' replacement in plan[]
+  const companionGndVias = [];
+  const hasGndReturnPlane = Boolean(model.pours?.length > 0 || model.layerFills?.length > 0 || model.vias.some((v) => isGroundNet(v.net)));
+  if (beautify && numLayers >= 2 && model.nets?.has?.('GND') && hasGndReturnPlane) {
+    const gndViaPts = model.vias.filter((v) => isGroundNet(v.net)).map((v) => [v.x, v.y]);
+    const radii = [38, 46, 54, 62, 70];
+    const isCompanionClear = (cx, cy) => {
+      if (outer) {
+        if (!pointInPolygon(cx, cy, outer)) return false;
+        if (distPointToPolyline(cx, cy, outer, true) < copperToEdge + viaR) return false;
+      }
+      for (const rg of model.regions || []) {
+        if (rg.regionType === 'PROHIBIT' && rg.rings.length > 0 && (rg.prohibitType.includes('VIA') || rg.prohibitType.includes('ALL'))) {
+          if (pointInRingSet(cx, cy, rg.rings)) return false;
+        }
+      }
+      for (const pd of staticPadIdx.query(cx - viaR - clearance - 2, cy - viaR - clearance - 2, cx + viaR + clearance + 2, cy + viaR + clearance + 2)) {
+        if (isGroundNet(pd.net)) continue;
+        if (sdfPadForRouter(cx, cy, pd, conservativeOval) < viaR + clearance) return false;
+      }
+      for (const ln of staticLineIdx.query(cx - viaR - clearance - 4, cy - viaR - clearance - 4, cx + viaR + clearance + 4, cy + viaR + clearance + 4)) {
+        if (!ln.net || isGroundNet(ln.net)) continue;
+        if (distPointToSegment(cx, cy, ln.x1, ln.y1, ln.x2, ln.y2) < viaR + (Number(ln.width) || 0) / 2 + clearance) return false;
+      }
+      for (const ln of dynamicLineIdx.query(cx - viaR - clearance - 4, cy - viaR - clearance - 4, cx + viaR + clearance + 4, cy + viaR + clearance + 4)) {
+        if (!ln.net || isGroundNet(ln.net)) continue;
+        if (distPointToSegment(cx, cy, ln.x1, ln.y1, ln.x2, ln.y2) < viaR + (Number(ln.width) || 0) / 2 + clearance) return false;
+      }
+      for (const v of staticViaIdx.query(cx - viaOd - clearance - 2, cy - viaOd - clearance - 2, cx + viaOd + clearance + 2, cy + viaOd + clearance + 2)) {
+        if (Math.hypot(cx - v.x, cy - v.y) < viaOd + clearance) return false;
+      }
+      for (const v of dynamicViaIdx.query(cx - viaOd - clearance - 2, cy - viaOd - clearance - 2, cx + viaOd + clearance + 2, cy + viaOd + clearance + 2)) {
+        if (Math.hypot(cx - v.x, cy - v.y) < viaOd + clearance) return false;
+      }
+      for (const gv of companionGndVias) {
+        if (Math.hypot(cx - gv.x, cy - gv.y) < viaOd + clearance) return false;
+      }
+      return true;
+    };
+    for (const entry of plan) {
+      if (entry.failed || !(isHighSpeedSignalNet(entry.net) || diffPairNetSet.has(entry.net))) continue;
+      for (const [vx, vy] of entry.vias || []) {
+        if (gndViaPts.some(([gx, gy]) => Math.hypot(vx - gx, vy - gy) <= 72)) continue;
+        let placed = null;
+        for (const r of radii) {
+          for (let ai = 0; ai < 8; ai += 1) {
+            const ang = (Math.PI * 2 * ai) / 8;
+            const cx = round2(vx + r * Math.cos(ang));
+            const cy = round2(vy + r * Math.sin(ang));
+            if (!isCompanionClear(cx, cy)) continue;
+            placed = { net: 'GND', x: cx, y: cy, nearNet: entry.net, signalVia: [vx, vy], distMil: round2(Math.hypot(cx - vx, cy - vy)) };
+            break;
+          }
+          if (placed) break;
+        }
+        if (placed) {
+          companionGndVias.push(placed);
+          gndViaPts.push([placed.x, placed.y]);
+        }
+      }
+    }
+  }
+
+  // Re-run final exact preflight check when diff-pair tuning or companion GND vias modified geometry
+  if (diffPairTuning.length > 0 || companionGndVias.length > 0) {
+    preflight = auditRoutingPlan(model, plan, { ...preflightOptions, companionGndVias });
+  }
+
   let routedNets = 0;
   let failedNets = 0;
   let totalNewLines = 0;
@@ -3081,6 +3229,9 @@ export function solveRouting(model, opts = {}) {
     limitations,
   };
   report.preflight = preflight;
+  report.companionGndVias = companionGndVias;
+  report.diffPairTuning = diffPairTuning;
+  report.summary.companionGndVias = companionGndVias.length;
   report.summary.preflightBlockers = preflight.blockers.length;
   report.summary.preexistingCopperViolations = preflight.preexistingCopperViolations;
   report.applyable = preflight.ok;
@@ -3093,11 +3244,12 @@ export function solveRouting(model, opts = {}) {
   return { plan, report };
 }
 
-export function buildPlanInvokeScript(plan, { signalLayerIds = [1, 2], viaDrillMil = 12, viaOdMil = 24 } = {}) {
+export function buildPlanInvokeScript(plan, { signalLayerIds = [1, 2], viaDrillMil = 12, viaOdMil = 24, companionGndVias = [] } = {}) {
   return `// Auto-generated by scripts/pcb-route.mjs (JLCEDA Pro 4.1 fallback writer)
 // Prefer: easyeda pcb plan-apply --plan <plan.json> --layer-map "${signalLayerIds.map((l, i) => `${i}=${l}`).join(',')}" --project-uuid <uuid>
 // After applying, ALWAYS run save -> doc reload -> pour-rebuild -> doc reload -> pcb drc.
 const PLAN = ${JSON.stringify(plan, null, 2)};
+const COMPANION_GND_VIAS = ${JSON.stringify(companionGndVias, null, 2)};
 const LAYER_MAP = ${JSON.stringify(signalLayerIds)};
 let createdLines = 0;
 let createdVias = 0;
@@ -3112,6 +3264,10 @@ for (const entry of PLAN) {
     await eda.pcb_PrimitiveVia.create(entry.net, vx, vy, ${viaDrillMil}, ${viaOdMil});
     createdVias += 1;
   }
+}
+for (const gv of COMPANION_GND_VIAS) {
+  await eda.pcb_PrimitiveVia.create(gv.net || 'GND', gv.x, gv.y, ${viaDrillMil}, ${viaOdMil});
+  createdVias += 1;
 }
 await eda.pcb_Document.save();
 return { createdLines, createdVias, saved: true };
@@ -3444,12 +3600,15 @@ if (isMain) {
           signalLayerIds: report.signalLayerIds,
           viaDrillMil: report.parameters.viaDrillMil,
           viaOdMil: report.parameters.viaOdMil,
+          companionGndVias: report.companionGndVias || [],
         });
         fs.writeFileSync(path.resolve(flags['emit-invoke']), js, 'utf8');
       }
       if (flags.json) console.log(JSON.stringify(report, null, 2));
       else {
         console.log(`Routed ${report.summary.routedNets}/${report.summary.targetNets} net(s) (failed=${report.summary.failedNets}, newLines=${report.summary.newLines}, newVias=${report.summary.newVias}, newLen=${report.summary.newLengthMm} mm, step=${report.parameters.stepMil} mil, passes=${report.parameters.passesUsed})`);
+        if (report.diffPairTuning?.length > 0) console.log(`  DiffTune:  ${report.diffPairTuning.map((t) => `${t.pair}(${t.tunedNet} +${t.addedMil} mil: ${t.beforeSkewMil}->${t.afterSkewMil} mil)`).join(', ')}`);
+        if (report.companionGndVias?.length > 0) console.log(`  GND Vias:  +${report.companionGndVias.length} additive companion return via(s) (see report.companionGndVias)`);
         console.log(report.planWritten ? `  Plan:      ${absOut}` : '  Plan:      not written because preflight blocked new geometry');
         console.log(`  Layer map: --layer-map "${report.layerMap}"`);
         if (report.summary.preflightBlockers > 0) console.log(`  Preflight: blocked by ${report.summary.preflightBlockers} newly introduced copper-clearance violation(s)`);
