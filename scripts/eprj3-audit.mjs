@@ -464,7 +464,7 @@ function auditSchematicFile(filePath, findings, opts) {
       const dev = libs.devices.get(aMap.Device || '');
       const sym = libs.symbols.get(aMap.Symbol || dev?.attributes?.Symbol || '');
       if (
-        (aMap.Width && aMap.Height) ||
+        (!aMap.Designator && Number(aMap.Width) >= 400 && Number(aMap.Height) >= 300) ||
         /Drawing-Symbol_/i.test(sym?.title || '') ||
         /Drawing-Symbol_/i.test(dev?.title || '')
       ) {

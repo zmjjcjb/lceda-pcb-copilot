@@ -155,6 +155,17 @@ try {
     assert.ok(hitRules.has(expected), `Expected craft rule "${expected}"; got: ${[...hitRules].join(', ')}`);
   }
 
+  // v2.2.1: low-speed active-low via (BUZZER_N) must NOT falsely trigger missing-companion-gnd-via
+  const lowSpdModel = {
+    ...bModel,
+    vias: [{ id: 'v_bz', net: 'BUZZER_N', x: 500, y: 500, holeDiameter: 12, viaDiameter: 24, viaType: 'NORMAL' }],
+  };
+  const lowSpdCraft = evaluatePcbCraft(lowSpdModel, { profile: 'hand-solder' });
+  assert.ok(
+    !lowSpdCraft.dimensions.returnPath.deductions.some((d) => d.rule === 'craft.return.missing-companion-gnd-via'),
+    `BUZZER_N via must not falsely trigger missing-companion-gnd-via: ${JSON.stringify(lowSpdCraft.dimensions.returnPath.deductions)}`,
+  );
+
   console.log('ALL_PCB_CRAFT_SCORE_TESTS_PASSED', {
     goodScore: gBal.score,
     goodGrade: gBal.effectiveGrade,

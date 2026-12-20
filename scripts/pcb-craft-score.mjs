@@ -96,7 +96,7 @@ function isNearMultiple(deg, step, tol = 5) {
 
 function isHighSpeedNet(name) {
   const n = String(name || '').trim().toUpperCase();
-  return /(_DP|_DM|_P|_N|[+-]$|USB|CLK|SCK|SCLK|MCLK|BCLK|XTAL|OSC|SPI|QSPI|SDIO|HDMI|MIPI|LVDS|RMII|RGMII|ETH|RF|ANT|SWD)/.test(n);
+  return /(_DP|_DM|USB|CLK|SCK|SCLK|MCLK|BCLK|XTAL|OSC|SPI|QSPI|SDIO|HDMI|MIPI|LVDS|RMII|RGMII|ETH|RF|ANT|SWD)/.test(n);
 }
 
 function isClockOrRfNet(name) {
@@ -533,10 +533,11 @@ export function evaluatePcbCraft(model, opts = {}) {
     }
 
     // 2b. High-speed signal layer-transition companion GND return via (within 80 mil / 2 mm)
+    const diffNetSet = new Set((auditRes.metrics.diffPairs || []).flatMap((dp) => [dp.pos, dp.neg]).filter(Boolean));
     const missingReturnVia = [];
     for (const v of model.vias) {
       if (!v.net || isGroundNet(v.net) || isPowerNet(v.net)) continue;
-      if (!isHighSpeedNet(v.net)) continue;
+      if (!isHighSpeedNet(v.net) && !diffNetSet.has(v.net)) continue;
       const hasCompanion = gndVias.some((gv) => Math.hypot(gv.x - v.x, gv.y - v.y) <= 85);
       if (!hasCompanion) missingReturnVia.push({ net: v.net, loc: { x: round2(v.x), y: round2(v.y) } });
     }

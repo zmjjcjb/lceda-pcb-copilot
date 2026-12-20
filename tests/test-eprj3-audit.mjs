@@ -270,6 +270,36 @@ try {
   assert.ok(rDiff.diff.preexistingIssues >= 1, 'pre-existing issues tagged');
   assert.ok(formatMarkdownReport(rDiff).includes('Semantic Diff vs Baseline'));
 
+  // 5. v2.2.1: LCSC part carrying mechanical Width/Height attributes (e.g. BZ1) must NOT hijack frame detection or trigger sync.orphan-on-pcb
+  const bzDir = path.join(tmpRoot, 'bz_frame');
+  fs.mkdirSync(path.join(bzDir, 'sch'), { recursive: true });
+  fs.mkdirSync(path.join(bzDir, 'pcb'), { recursive: true });
+  fs.writeFileSync(path.join(bzDir, 'bz_frame.eprj3'), '{}');
+  fs.writeFileSync(path.join(bzDir, 'sch', 'bz.esch2'), [
+    rec({ type: 'DOCHEAD' }, { docType: 'FOOTPRINT', uuid: 'fp_bz' }),
+    rec({ type: 'META', id: 'META' }, { title: 'BUZ_TH' }),
+    rec({ type: 'DOCHEAD' }, { docType: 'SCH_PAGE', uuid: 'pg_bz' }),
+    rec({ type: 'META', id: 'META' }, { title: 'BZSheet' }),
+    rec({ type: 'COMPONENT', id: 'bz1_sch' }, { x: 200, y: 200 }),
+    rec({ type: 'ATTR', id: 'bz1d' }, { parentId: 'bz1_sch', key: 'Designator', value: 'BZ1' }),
+    rec({ type: 'ATTR', id: 'bz1f' }, { parentId: 'bz1_sch', key: 'Footprint', value: 'fp_bz' }),
+    rec({ type: 'ATTR', id: 'bz1w' }, { parentId: 'bz1_sch', key: 'Width', value: '-' }),
+    rec({ type: 'ATTR', id: 'bz1h' }, { parentId: 'bz1_sch', key: 'Height', value: '9.5mm' }),
+  ].join('\n'));
+  fs.writeFileSync(path.join(bzDir, 'pcb', 'bz.epcb2'), [
+    rec({ type: 'DOCHEAD' }, { docType: 'FOOTPRINT', uuid: 'fp_bz' }),
+    rec({ type: 'META', id: 'META' }, { title: 'BUZ_TH' }),
+    rec({ type: 'PAD', id: 'bp1' }, { num: '1', layerId: 12, centerX: -100, centerY: 0, defaultPad: { padType: 'ELLIPSE', width: 50, height: 50 }, hole: { holeType: 'ROUND', width: 25, height: 25 } }),
+    rec({ type: 'DOCHEAD' }, { docType: 'PCB', uuid: 'pcb_bz' }),
+    rec({ type: 'META', id: 'META' }, { title: 'BZPCB' }),
+    rec({ type: 'COMPONENT', id: 'bz1_pcb' }, { x: 300, y: 300, layerId: 1, angle: 0 }),
+    rec({ type: 'ATTR', id: 'bz1pd' }, { parentId: 'bz1_pcb', key: 'Designator', value: 'BZ1' }),
+    rec({ type: 'ATTR', id: 'bz1pf' }, { parentId: 'bz1_pcb', key: 'Footprint', value: 'fp_bz' }),
+  ].join('\n'));
+  const rBz = auditProject(bzDir);
+  assert.ok(!rBz.findings.warning.some((f) => f.rule === 'sync.orphan-on-pcb' && f.message.includes('BZ1')), `BZ1 must not be flagged as orphan-on-pcb: ${JSON.stringify(rBz.findings.warning)}`);
+  assert.ok(!rBz.findings.warning.some((f) => f.rule === 'sch.titleblock.incomplete'), `BZ1 Width/Height must not be mistaken for a drawing frame: ${JSON.stringify(rBz.findings.warning)}`);
+
   console.log('ALL_EPRJ3_AUDIT_TESTS_PASSED', { rulesVerified: rules.size + gRules.size + dRules.size });
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });

@@ -2256,6 +2256,18 @@ export function solveRouting(model, opts = {}) {
     return false;
   };
 
+  // Allow bends/chamfers inside round/ellipse TH ownPads (e.g. J5.2) while strictly protecting rect SMD ownPads & all foreign pads
+  const isBlockedByPad = (layerId, pt, ownPads, padTol = 1.5) => {
+    const hits = staticPadIdx.query(pt.x - padTol - 2, pt.y - padTol - 2, pt.x + padTol + 2, pt.y + padTol + 2);
+    for (const pd of hits) {
+      if (pd.isNpMountHole || !layersOverlap(layerId, pd.layerId)) continue;
+      if (sdfPadForRouter(pt.x, pt.y, pd, conservativeOval) > padTol) continue;
+      if (ownPads && ownPads.includes(pd) && !isRectSmdPad(pd)) continue;
+      return true;
+    }
+    return false;
+  };
+
   const smoothPolyline = (pts, layerId, netName, width, ownPads, pinStart, pinEnd) => {
     if (pts.length < 3) return pts;
     const startIdx = pinStart ? 1 : 0;
@@ -2436,7 +2448,7 @@ export function solveRouting(model, opts = {}) {
       if (Math.hypot(inter.x - refPt.x, inter.y - refPt.y) > maxShift) return false;
       if (Math.hypot(inter.x - anchorA.x, inter.y - anchorA.y) < 1.0 || Math.hypot(anchorB.x - inter.x, anchorB.y - inter.y) < 1.0) return false;
       if (turnInteriorAngleDeg(anchorA, inter, anchorB) < 130) return false;
-      if (isOnAnyPad(layerId, inter, 1.5)) return false;
+      if (isBlockedByPad(layerId, inter, ownPads, 1.5)) return false;
       if (!isSegmentClearAll(layerId, anchorA.x, anchorA.y, inter.x, inter.y, width, netName, clearance, { ownPads })) return false;
       if (!isSegmentClearAll(layerId, inter.x, inter.y, anchorB.x, anchorB.y, width, netName, clearance, { ownPads })) return false;
       cur.splice(startIdx, delCount, inter);
@@ -2455,7 +2467,7 @@ export function solveRouting(model, opts = {}) {
         const l2 = Math.hypot(c.x - b.x, c.y - b.y);
         const curDeg = turnInteriorAngleDeg(a, b, c);
         if (Math.min(l1, l2) >= 12 && (curDeg >= 130 || Math.abs(curDeg - 135) <= 2 || curDeg >= 178)) continue;
-        if (isOnAnyPad(layerId, b, 1.5)) continue;
+        if (isBlockedByPad(layerId, b, ownPads, 1.5)) continue;
         if (l1 < 12 && l2 >= 12 && i >= 2) {
           const prev = cur[i - 2];
           if (tryReplaceCorner(i - 1, 2, prev, c, intersectLines(prev, a, b, c), 18, b)) {
@@ -2585,7 +2597,7 @@ export function solveRouting(model, opts = {}) {
         if (d < 2.0) continue;
         const q1 = { x: round3(b.x + ux * d), y: round3(b.y + uy * d) };
         const q2 = { x: round3(b.x + vx * d), y: round3(b.y + vy * d) };
-        if (isOnAnyPad(layerId, q1, 1.5) || isOnAnyPad(layerId, q2, 1.5)) continue;
+        if (isBlockedByPad(layerId, q1, ownPads, 1.5) || isBlockedByPad(layerId, q2, ownPads, 1.5)) continue;
         // 只接受标准的八方向倒角（两头夹角 >= 130°），禁止引入 112.5° 之类非 45° 转角。
         if (turnInteriorAngleDeg(a, q1, q2) < 130 || turnInteriorAngleDeg(q1, q2, c) < 130) continue;
         if (!isOctilinearPts(q1, q2)) continue;
@@ -3029,7 +3041,7 @@ export function solveRouting(model, opts = {}) {
       const shortEntry = lp < ln ? ep : en;
       let needAdd = beforeSkew - 15.0;
       let totalAdded = 0;
-      for (let bumpPass = 0; bumpPass < 2 && needAdd > 20; bumpPass += 1) {
+      for (let bumpPass = 0; bumpPass < 3 && needAdd > 20; bumpPass += 1) {
         // Prefer longest straight H/V interior segments first
         const cands = shortEntry.lines
           .map((seg, idx) => ({ seg, idx, len: Math.hypot(seg.X2 - seg.X1, seg.Y2 - seg.Y1), horiz: Math.abs(seg.Y2 - seg.Y1) < 0.1, vert: Math.abs(seg.X2 - seg.X1) < 0.1 }))
@@ -3051,19 +3063,18 @@ export function solveRouting(model, opts = {}) {
           if (nearPadOrVia(shortEntry, shortEntry.net, mx, my, 14)) continue;
 
           // Try 8-point all-135° U-trombone bump (largest chamfer first to avoid staircases)
-          const baseAmpTarget = Math.min(72, Math.max(16, (needAdd + 2.343 * 9) / 2));
-          const ampList = [baseAmpTarget, baseAmpTarget * 0.85, baseAmpTarget * 0.65, 36, 26, 18];
           for (const ch of [9, 6, 4]) {
             const halfSpan = bumpW / 2 + 2 * ch;
             if (c.len < 2 * halfSpan + 12) continue;
+            const chAmpTarget = Math.min(72, Math.max(2 * ch + 4, (needAdd + 2.343 * ch) / 2));
+            const ampList = [...new Set([chAmpTarget, 58, 52, 46, 40, 34, 28, 22].map((a) => round2(Math.min(72, Math.max(2 * ch + 4, a)))))];
             const sOffStart = midC - dirSign * halfSpan;
             const sOffEnd = midC + dirSign * halfSpan;
             const p0 = { x: round3(seg.X1), y: round3(seg.Y1) };
             const pEnd = { x: round3(seg.X2), y: round3(seg.Y2) };
             if (nearPadOrVia(shortEntry, shortEntry.net, horiz ? sOffStart : baseC, horiz ? baseC : sOffStart, 10)) continue;
             if (nearPadOrVia(shortEntry, shortEntry.net, horiz ? sOffEnd : baseC, horiz ? baseC : sOffEnd, 10)) continue;
-            for (const rawAmp of ampList) {
-              const amp = round2(Math.min(72, Math.max(2 * ch + 4, rawAmp)));
+            for (const amp of ampList) {
               for (const side of [1, -1]) {
                 const pt = (along, perp) => (horiz ? { x: round3(along), y: round3(baseC + perp) } : { x: round3(baseC + perp), y: round3(along) });
                 const b0 = pt(sOffStart, 0);

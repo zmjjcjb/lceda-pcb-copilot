@@ -6,7 +6,7 @@
 
 **面向嘉立创 EDA 专业版（JLCEDA Pro V4）的开源 AI PCB 设计工作区与插件（Antigravity / Claude Code / Codex / Cursor）**
 
-[![Version](https://img.shields.io/badge/version-2.2.0-0ea5e9.svg)](plugin.json)
+[![Version](https://img.shields.io/badge/version-2.2.1-0ea5e9.svg)](plugin.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-10b981.svg)](LICENSE)
 [![MCP Tools](https://img.shields.io/badge/MCP-3_servers_%7C_29_tools-6366f1.svg)](#mcp-兼容性说明为什么需要短键名与桥接)
 [![Skills](https://img.shields.io/badge/skills-9_modular-8b5cf6.svg)](#模块化-skill-一览)
@@ -466,8 +466,8 @@ lceda-pcb-copilot/
 ├── CLAUDE.md                          # Claude Code 入口（单行 @AGENTS.md，单一真源）
 ├── index.html                         # 离线静态启动/介绍页（探测本地 Studio 5180 端口）
 ├── open-studio.cmd                    # Windows 一键双击启动 HTML 监督工作台
-├── plugin.json                        # Antigravity 插件清单 (v2.2.0)
-├── .claude-plugin/                    # Claude Code 插件与 marketplace 清单 (v2.2.0)
+├── plugin.json                        # Antigravity 插件清单 (v2.2.1)
+├── .claude-plugin/                    # Claude Code 插件与 marketplace 清单 (v2.2.1)
 ├── package.json                       # 零依赖 Node.js 测试与 studio/project 脚本入口
 ├── .gitattributes                     # 统一 LF/CRLF 换行与二进制规则
 ├── .github/workflows/ci.yml           # 跨平台 Node 测试 + PowerShell 语法 CI

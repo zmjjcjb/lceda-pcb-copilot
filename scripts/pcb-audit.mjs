@@ -273,8 +273,8 @@ function isDecouplingCap(comp) {
   const isPwrGnd = (isPowerNet(n0) && isGroundNet(n1)) || (isPowerNet(n1) && isGroundNet(n0));
   if (!isPwrGnd) return false;
   const text = `${comp.value} ${comp.name} ${comp.deviceTitle} ${comp.footprintTitle}`.toUpperCase();
-  // Exclude large bulk electrolytics/tantalum; accept ceramic decoupling values or generic 0201..0805
-  if (/100UF|220UF|470UF|1000UF|ELECTROLYTIC|RADIAL/.test(text)) return false;
+  // Exclude bulk reservoir/electrolytic/tantalum caps (sit near power entry/switches/LDOs, not 3 mm IC bypass)
+  if (/(10UF|22UF|47UF|100UF|220UF|470UF|1000UF|ELECTROLYTIC|RADIAL)/.test(text)) return false;
   return true;
 }
 
@@ -1051,6 +1051,7 @@ export function auditPcbModel(model, findings, opts = {}) {
 
   // 10. 检查去耦距离、晶振距离、差分对偏差、射频禁布与四层 GND 参考
   const activeIcs = model.components.filter(isActiveIc);
+  const stageParts = model.components.filter((c) => /^(J|SW|D|Q|F|FB)\d*/i.test(c.designator));
   const farDecoupling = [];
   if (activeIcs.length > 0) {
     for (const c of model.components) {
@@ -1071,7 +1072,20 @@ export function auditPcbModel(model, findings, opts = {}) {
         }
       }
       if (Number.isFinite(bestMm) && bestMm > maxDecouplingMm) {
-        farDecoupling.push({ cap: c.designator, net: pwrPad.net, ic: bestIc, distMm: round2(bestMm), x: round2(c.x), y: round2(c.y) });
+        // Skip local bypass caps sitting <= 6 mm from a same-net power pin on a connector/switch/power stage
+        let nearStage = false;
+        for (const sp of stageParts) {
+          for (const pp of sp.pads) {
+            if (pp.net === pwrPad.net && padDistanceEdge(pwrPad, pp) * MM_PER_MIL <= 6.0) {
+              nearStage = true;
+              break;
+            }
+          }
+          if (nearStage) break;
+        }
+        if (!nearStage) {
+          farDecoupling.push({ cap: c.designator, net: pwrPad.net, ic: bestIc, distMm: round2(bestMm), x: round2(c.x), y: round2(c.y) });
+        }
       }
     }
   }
